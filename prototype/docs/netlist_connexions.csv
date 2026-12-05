@@ -1,0 +1,32 @@
+robot,from_component,from_pin,to_component,to_pin,signal,wire_color_in_diagram
+both,Battery,+,L298N,12V,motor power +,red
+both,Battery,-,L298N,GND,motor power GND,black
+both,L298N,GND,Mega,GND,common ground,black
+both,Mega,D9,L298N,ENA,left motor PWM,orange
+both,Mega,D22,L298N,IN1,left motor direction,yellow
+both,Mega,D23,L298N,IN2,left motor direction,yellow
+both,Mega,D24,L298N,IN3,right motor direction,yellow
+both,Mega,D25,L298N,IN4,right motor direction,yellow
+both,Mega,D10,L298N,ENB,right motor PWM,orange
+both,L298N,OUT1,Left motor,M+,motor,orange
+both,L298N,OUT2,Left motor,M-,motor,orange
+both,L298N,OUT3,Right motor,M+,motor,orange
+both,L298N,OUT4,Right motor,M-,motor,orange
+both,Mega,D3,Left encoder,A,encoder A (interrupt),green
+both,Mega,D4,Left encoder,B,encoder B,green
+both,Mega,D2,Right encoder,A,encoder A (interrupt),green
+both,Mega,D5,Right encoder,B,encoder B,green
+both,Mega,5V,Encoders (x2),VCC,+5V,red
+both,Mega,GND,Encoders (x2),GND,ground,black
+both,Mega,D13,HC-SR04,TRIG,ultrasonic trigger,purple
+both,Mega,A5,HC-SR04,ECHO,ultrasonic echo,purple
+both,Mega,5V,HC-SR04,VCC,+5V,red
+both,Mega,GND,HC-SR04,GND,ground,black
+both,Mega,TX1 (D18),Seeeduino LoRaWAN,D11,serial 9600 Mega->radio,blue
+both,Mega,GND,Seeeduino LoRaWAN,GND,common ground,black
+executor,Seeeduino LoRaWAN,D10,Mega,RX1 (D19),serial 9600 radio->Mega,blue
+writer,Mega,USB-B,Raspberry Pi 5,USB,serial 115200 (D/G/X/M/V/H/K/Z lines),grey
+writer,LiDAR TG30,USB adapter CP2102,Raspberry Pi 5,USB,LiDAR data 512000 baud,grey
+writer,Camera,CSI ribbon,Raspberry Pi 5,CSI camera 0,video,pink
+writer,Power supply,USB-C 5V/5A,Raspberry Pi 5,USB-C,Pi power,red
+van,Seeeduino LoRaWAN (PC),USB,PC,USB (COM port),serial 115200 radio bridge,grey

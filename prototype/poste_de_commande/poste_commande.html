@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Poste de commandement - The Living Map</title>
+<style>
+:root{--bg:#0e1319;--card:#18212b;--line:#2a3745;--tx:#e8eef4;--mut:#8a9bab;--ok:#3ecf8e;--warn:#f5a524;--err:#f0524f;--wr:#4aa3ff;--ex:#c58bff}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.35 system-ui,sans-serif;padding-bottom:20px}
+header{position:sticky;top:0;z-index:5;background:#0b1015;border-bottom:1px solid var(--line);padding:8px 10px}
+h1{font-size:15px;margin:0 0 6px}
+.pills{display:flex;gap:6px;flex-wrap:wrap}
+.pill{font-size:12px;padding:3px 9px;border-radius:99px;background:#222d39;color:var(--mut);border:1px solid var(--line)}
+.pill.ok{color:#04130b;background:var(--ok);border-color:var(--ok)}
+.pill.bad{color:#fff;background:var(--err);border-color:var(--err)}
+.pill.mid{color:#1a1000;background:var(--warn);border-color:var(--warn)}
+section{margin:10px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px}
+h2{font-size:13px;margin:0 0 8px;color:var(--mut);text-transform:uppercase;letter-spacing:.05em}
+canvas{width:100%;height:300px;background:#0b1015;border-radius:8px;display:block;touch-action:none}
+.leg{display:flex;gap:12px;font-size:12px;color:var(--mut);margin-top:6px;flex-wrap:wrap}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:4px;vertical-align:middle}
+.bc{border:1px solid var(--line);border-radius:10px;padding:8px;margin-bottom:8px;background:#121a23}
+.bc.p0{border-left:5px solid var(--err)}.bc.p1{border-left:5px solid var(--warn)}.bc.p2{border-left:5px solid var(--ok)}
+.bc .t{display:flex;justify-content:space-between;font-weight:600}
+.bc .s{font-size:12px;color:var(--mut);margin:2px 0 6px}
+.row{display:flex;gap:8px}
+button{flex:1;font:inherit;font-weight:600;padding:12px 8px;border-radius:10px;border:0;color:#fff;background:#2c3b4a}
+button.go{background:#1f9d62}button.no{background:#4b5866}button.stop{background:var(--err);font-size:18px;padding:16px}
+button.sm{padding:9px 6px;font-size:13px}
+button:active{filter:brightness(1.3)}
+.st{font-size:12px;padding:2px 8px;border-radius:6px;background:#2c3b4a}
+.st.ASSIGNED{background:var(--wr)}.st.ARRIVED{background:var(--ok);color:#04130b}.st.BLOCKED{background:var(--err)}.st.NEW{background:var(--warn);color:#1a1000}
+#log{max-height:180px;overflow:auto;font:12px/1.4 ui-monospace,monospace}
+#log div{padding:1px 0;border-bottom:1px solid #1d2733}
+.k-err{color:var(--err)}.k-ok{color:var(--ok)}.k-order{color:var(--wr)}.k-beacon{color:var(--warn)}.k-writer{color:#9fd0ff}
+label.sw{display:flex;align-items:center;gap:8px;margin-top:8px;font-size:13px;color:var(--mut)}
+.fr{font-size:11px;padding:1px 7px;border-radius:6px;margin-left:6px}.fr.FRESH{background:var(--ok);color:#04130b}.fr.AGING{background:var(--warn);color:#1a1000}.fr.STALE{background:#4b5866;color:#cbd5df}.bc.old{opacity:.6}
+.empty{color:var(--mut);font-size:13px;text-align:center;padding:10px}
+</style></head><body>
+<header>
+  <h1>🛰 Poste de commandement - The Living Map</h1>
+  <div class="pills"><span class="pill" id="pRadio">radio …</span><span class="pill" id="pW">Writer …</span><span class="pill" id="pE">Executor …</span><span class="pill" id="pQ"></span></div>
+</header>
+
+<section>
+  <h2>Situation</h2>
+  <canvas id="map" width="700" height="600"></canvas>
+  <div class="leg"><span><i class="dot" style="background:var(--wr)"></i>Writer</span><span><i class="dot" style="background:var(--ex)"></i>Executor</span><span><i class="dot" style="background:var(--err)"></i>Humain</span><span><i class="dot" style="background:var(--warn)"></i>Feu / gaz</span><span><i class="dot" style="background:var(--ok)"></i>Animal</span><span>toucher une balise = la choisir</span></div>
+  <div id="exinfo" style="font-size:13px;margin-top:6px;color:var(--mut)"></div>
+</section>
+
+<section>
+  <h2>Balises à traiter (par priorité)</h2>
+  <div id="beacons"></div>
+  <label class="sw"><input type="checkbox" id="auto"> Mode automatique : l'Executor traite la balise la plus urgente dès qu'il est libre</label>
+</section>
+
+<section>
+  <h2>Ordres directs</h2>
+  <div class="row" style="margin-bottom:8px"><button class="stop" onclick="cmd('STOP')">⛔ STOP</button></div>
+  <div class="row"><button class="sm" onclick="cmd('HOME')">Retour départ</button><button class="sm" onclick="cmd('PING')">Ping</button><button class="sm" onclick="if(confirm('Remettre la position de l\'Executor à 0,0 ?'))cmd('ZERO')">Zéro</button></div>
+  <div class="row" style="margin-top:8px"><button class="sm" onclick="cmd('FOLLOW')">Suivre le Writer</button><button class="sm" onclick="if(confirm('Effacer la carte ?'))post('/api/reset',{})">Effacer carte</button></div>
+</section>
+
+<section><h2>Journal</h2><div id="log"></div></section>
+
+<script>
+var ST=null,sel=null,view={};
+var $=function(i){return document.getElementById(i)};
+function post(u,b){return fetch(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b||{})}).catch(function(){})}
+function cmd(c){post('/api/cmd',{cmd:c})}
+function approve(id){post('/api/approve',{id:id});sel=null}
+function ignore(id){post('/api/ignore',{id:id})}
+function done(id){post('/api/done',{id:id})}
+$('auto').onchange=function(){post('/api/auto',{on:this.checked})};
+var COL={HUMAN:'#f0524f',FIRE:'#f5a524',GAS:'#f5a524',ANIMAL:'#3ecf8e'};
+var NAME={HUMAN:'Humain',FIRE:'Feu',GAS:'Gaz',ANIMAL:'Animal'};
+function fmtAge(s){return s<90?s+' s':Math.round(s/60)+' min'}
+function age(t,now){return t?Math.max(0,now-t):1e9}
+function pill(el,txt,cls){el.textContent=txt;el.className='pill '+cls}
+
+function draw(){
+  var c=$('map'),g=c.getContext('2d'),W=c.width,H=c.height;g.clearRect(0,0,W,H);
+  if(!ST)return;
+  var pts=[[0,0]];['writer','executor'].forEach(function(k){var r=ST[k];r.trail.forEach(function(p){pts.push(p)});pts.push([r.x,r.y])});
+  ST.beacons.forEach(function(b){pts.push([b.x,b.y])});
+  var x0=Math.min.apply(0,pts.map(function(p){return p[0]}))-40,x1=Math.max.apply(0,pts.map(function(p){return p[0]}))+40;
+  var y0=Math.min.apply(0,pts.map(function(p){return p[1]}))-40,y1=Math.max.apply(0,pts.map(function(p){return p[1]}))+40;
+  var sc=Math.min(W/Math.max(x1-x0,200),H/Math.max(y1-y0,200));
+  var ox=(W-(x1-x0)*sc)/2,oy=(H-(y1-y0)*sc)/2;
+  function X(x){return ox+(x-x0)*sc}function Y(y){return H-(oy+(y-y0)*sc)}
+  view={X:X,Y:Y,sc:sc};
+  g.strokeStyle='#1c2733';g.lineWidth=1;g.font='18px sans-serif';g.fillStyle='#4f6275';
+  var step=100;for(var gx=Math.ceil(x0/step)*step;gx<x1;gx+=step){g.beginPath();g.moveTo(X(gx),0);g.lineTo(X(gx),H);g.stroke();g.fillText(gx,X(gx)+2,H-4)}
+  for(var gy=Math.ceil(y0/step)*step;gy<y1;gy+=step){g.beginPath();g.moveTo(0,Y(gy));g.lineTo(W,Y(gy));g.stroke();g.fillText(gy,2,Y(gy)-3)}
+  g.fillStyle='#fff';g.beginPath();g.arc(X(0),Y(0),6,0,7);g.fill();g.fillStyle='#8a9bab';g.fillText('départ',X(0)+9,Y(0)-8);
+  function trail(r,col){if(r.trail.length<2)return;g.strokeStyle=col;g.lineWidth=3;g.globalAlpha=.6;g.beginPath();r.trail.forEach(function(p,i){i?g.lineTo(X(p[0]),Y(p[1])):g.moveTo(X(p[0]),Y(p[1]))});g.stroke();g.globalAlpha=1}
+  trail(ST.writer,'#4aa3ff');trail(ST.executor,'#c58bff');
+  var e=ST.executor;
+  if(e.etat==='ROUTE'||e.n>0){g.setLineDash([8,8]);g.strokeStyle='#c58bff';g.beginPath();g.moveTo(X(e.x),Y(e.y));g.lineTo(X(e.tx),Y(e.ty));g.stroke();g.setLineDash([])}
+  ST.beacons.forEach(function(b){
+    if(b.status==='IGNORED'||b.status==='DONE')return;
+    var col=COL[b.type]||'#ccc',x=X(b.x),y=Y(b.y);
+    g.fillStyle=col;g.globalAlpha=(b.status==='ARRIVED'||b.fresh==='STALE')?.4:(b.fresh==='AGING'?.75:1);g.beginPath();g.moveTo(x,y-16);g.lineTo(x+13,y+10);g.lineTo(x-13,y+10);g.closePath();g.fill();g.globalAlpha=1;
+    if(sel===b.id||b.status==='ASSIGNED'){g.strokeStyle='#fff';g.lineWidth=3;g.beginPath();g.arc(x,y,24,0,7);g.stroke()}
+    g.fillStyle='#fff';g.font='bold 16px sans-serif';g.fillText('#'+b.id,x+16,y+4);
+  });
+  function robot(r,col,lab,ang){var x=X(r.x),y=Y(r.y);g.fillStyle=col;g.beginPath();g.arc(x,y,11,0,7);g.fill();g.strokeStyle='#fff';g.lineWidth=2;g.stroke();
+    if(ang!==null){var a=-ang*Math.PI/180;g.beginPath();g.moveTo(x,y);g.lineTo(x+Math.cos(a)*20,y+Math.sin(a)*20);g.stroke()}
+    g.fillStyle='#fff';g.font='bold 16px sans-serif';g.fillText(lab,x+14,y-12)}
+  robot(ST.writer,'#4aa3ff','Writer',null);robot(ST.executor,'#c58bff','Executor',ST.executor.cap);
+}
+$('map').addEventListener('pointerdown',function(ev){
+  if(!ST||!view.X)return;var c=$('map'),r=c.getBoundingClientRect(),mx=(ev.clientX-r.left)*c.width/r.width,my=(ev.clientY-r.top)*c.height/r.height,best=null,bd=50;
+  ST.beacons.forEach(function(b){if(b.status==='IGNORED'||b.status==='DONE')return;var d=Math.hypot(view.X(b.x)-mx,view.Y(b.y)-my);if(d<bd){bd=d;best=b}});
+  sel=best?best.id:null;render();
+});
+
+function render(){
+  if(!ST)return;var n=ST.now,r=ST.radio;
+  pill($('pRadio'),r.connected?('radio '+(r.port||'ok')):'radio HORS LIGNE',r.connected?'ok':'bad');
+  var aw=age(ST.writer.t,n),ae=age(ST.executor.t,n);
+  pill($('pW'),aw<8?('Writer '+ST.writer.etat):aw<1e8?('Writer silencieux '+Math.round(aw)+'s'):'Writer ?',aw<8?'ok':aw<1e8?'mid':'');
+  pill($('pE'),ae<8?('Executor '+ST.executor.etat+(ST.executor.rssi!=null?' · '+ST.executor.rssi+' dBm':'')):ae<1e8?('Executor silencieux '+Math.round(ae)+'s'):'Executor ?',ae<8?'ok':ae<1e8?'mid':'');
+  pill($('pQ'),ST.pending?('ordres en cours : '+ST.pending):'',ST.pending?'mid':'');
+  $('pQ').style.display=ST.pending?'':'none';
+  var e=ST.executor;$('exinfo').textContent='Executor : x='+e.x+' y='+e.y+' cm · cap '+e.cap+'°'+(e.n?' · cible ('+e.tx+', '+e.ty+')':'');
+  $('auto').checked=ST.auto;
+  var list=ST.beacons.filter(function(b){return b.status!=='IGNORED'&&b.status!=='DONE'}).sort(function(a,b){return a.prio-b.prio||a.t-b.t});
+  var h='';list.forEach(function(b){
+    var open=sel===b.id||b.status==='NEW'||b.status==='ASSIGNED'||b.status==='BLOCKED';
+    var sTxt={NEW:'à décider',ASSIGNED:'Executor en route',ARRIVED:'Executor sur place',BLOCKED:'bloqué'}[b.status]||b.status;
+    var FR={FRESH:'récente',AGING:'vieillit',STALE:'périmée'};
+    h+='<div class="bc p'+Math.min(b.prio,2)+(b.fresh==='STALE'?' old':'')+'"><div class="t"><span>#'+b.id+' '+(NAME[b.type]||b.type)+'<span class="fr '+b.fresh+'">'+FR[b.fresh]+'</span></span><span class="st '+b.status+'">'+sTxt+'</span></div>'+
+       '<div class="s">position ('+b.x+', '+b.y+') cm · confiance '+b.conf+'% · vu '+b.n+' fois · écrite il y a '+fmtAge(b.age)+'</div><div class="row">';
+    if(b.status==='NEW'||b.status==='BLOCKED')h+='<button class="go" onclick="approve('+b.id+')">✔ Envoyer l\'Executor</button><button class="no" onclick="ignore('+b.id+')">✖ Ignorer</button>';
+    else if(b.status==='ASSIGNED')h+='<button class="no" onclick="cmd(\'STOP\')">Annuler (STOP)</button>';
+    else if(b.status==='ARRIVED')h+='<button class="go" onclick="done('+b.id+')">Marquer traité</button>';
+    h+='</div></div>'});
+  $('beacons').innerHTML=h||'<div class="empty">Aucune balise pour le moment.</div>';
+  var L=$('log'),atEnd=L.scrollTop+L.clientHeight>=L.scrollHeight-20;
+  L.innerHTML=ST.log.slice(-60).map(function(x){var d=new Date(x.t*1000);return '<div class="k-'+x.k+'">'+d.toLocaleTimeString()+' '+x.m.replace(/</g,'&lt;')+'</div>'}).join('');
+  if(atEnd)L.scrollTop=L.scrollHeight;
+  draw();
+}
+function poll(){fetch('/api/state').then(function(r){return r.json()}).then(function(d){ST=d;render()}).catch(function(){pill($('pRadio'),'PC injoignable','bad')})}
+poll();setInterval(poll,1000);
+</script></body></html>

@@ -37,8 +37,12 @@ The world is a Python occupancy grid (fast, deterministic); a Gazebo world can b
 
 ## Sans ROS ni Gazebo (fenetre navigateur)
     cd ~/living_map_ws/src/living_map_core
-    python3 -m living_map_core.standalone            # options: --speed 1.5  --fault beacon_destroyed  --manual-approve
-Ouvre http://localhost:8080 (simulation) et http://localhost:8080/cp (Command Post).
+    python3 -m living_map_core.standalone --speed 1.5
+
+Ouvre http://localhost:8081 (simulation), http://localhost:8080 (Command Post)
+et http://localhost:8081/flow (flux des balises).
+Pour approuver les ordres manuellement, ajoute `--no-auto-approve`.
+Pour simuler la perte d'une balise, ajoute `--fault beacon_destroyed`.
 
 ## Gazebo and RViz (v2.1)
 * `worlds/living_map_fire.sdf` is generated from the same grid as the simulation (`python3 -m living_map_core.gz_world`), so Gazebo, RViz and the web view show the same building.

@@ -1,0 +1,823 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Living Map — poste de commande (LiDAR + LoRa)</title>
+<style>
+  :root{
+    --bg:#0f1216; --panel:#161b21; --line:#252c35; --text:#e6e9ee; --mute:#8b95a3;
+    --accent:#4fb3a9; --path:#4fb3a9; --robot:#f2c14e; --warn:#e8765c; --door:#7aa2f7; --grid:#1d232b; --exec:#e06c9f;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font:14px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  header{display:flex;align-items:center;gap:12px;padding:12px 18px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+  header h1{font-size:16px;margin:0 12px 0 0;font-weight:600;letter-spacing:.2px}
+  button{background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:7px 12px;font:inherit;cursor:pointer}
+  button:hover{border-color:var(--accent)}
+  button.primary{background:var(--accent);border-color:var(--accent);color:#0b1412;font-weight:600}
+  #status{display:flex;align-items:center;gap:7px;color:var(--mute);margin-left:auto}
+  #dot{width:9px;height:9px;border-radius:50%;background:#555}
+  #dot.on{background:var(--accent)} #dot.stale{background:var(--robot)}
+  main{display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:14px;padding:14px 18px}
+  @media (max-width:900px){main{grid-template-columns:1fr}}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px}
+  .card h2{font-size:12px;margin:0 0 10px;color:var(--mute);font-weight:600;text-transform:none}
+  #mapWrap{position:relative}
+  #map{width:100%;height:auto;display:block;border-radius:6px;background:var(--bg)}
+  .legend{display:flex;gap:16px;color:var(--mute);font-size:12px;margin-top:8px;flex-wrap:wrap}
+  .legend i{display:inline-block;width:12px;height:3px;vertical-align:middle;margin-right:5px}
+  .stats{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .stat{background:var(--bg);border-radius:6px;padding:8px 10px}
+  .stat .k{color:var(--mute);font-size:11px}
+  .stat .v{font-size:20px;font-variant-numeric:tabular-nums;font-weight:600}
+  .stat.wide{grid-column:span 2}
+  #etat{font-size:18px}
+  canvas.spark{width:100%;height:70px;display:block;background:var(--bg);border-radius:6px}
+  #log{height:180px;overflow:auto;font:12px/1.5 ui-monospace,Consolas,monospace;color:var(--mute)}
+  #log div b{color:var(--text);font-weight:500}
+  .side{display:flex;flex-direction:column;gap:14px}
+  .note{color:var(--mute);font-size:12px;margin-top:8px}
+  .btns{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+  button.danger{background:var(--warn);border-color:var(--warn);color:#1a0d09;font-weight:600}
+  button.active{border-color:var(--exec);color:var(--exec)}
+  #cmdLog{margin-top:10px;max-height:130px;overflow:auto;font:12px/1.5 ui-monospace,Consolas,monospace;color:var(--mute)}
+  #cmdLog .ok{color:var(--accent)} #cmdLog .fail{color:var(--warn)} #cmdLog .wait{color:var(--robot)}
+  #map.pick{cursor:crosshair}
+  #pickHint{display:none;color:var(--exec);font-size:12px;margin-top:6px}
+  #unsupported{display:none;background:#3a2320;color:#f4c7bd;padding:10px 18px}
+  .tabs{display:flex;gap:4px;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:3px}
+  .tabs button{border:0;background:transparent;color:var(--mute);padding:6px 12px;position:relative}
+  .tabs button.on{background:var(--panel);color:var(--text);box-shadow:inset 0 -2px 0 var(--accent)}
+  .badge{display:none;position:absolute;top:-4px;right:-4px;min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:var(--warn);color:#1a0d09;font-size:11px;font-weight:700;line-height:18px}
+  .view{display:none} .view.on{display:block}
+  #lidarBar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:10px 18px;border-bottom:1px solid var(--line)}
+  #lidarBar input{background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:7px 10px;font:inherit;width:240px}
+  #lidarBar .mute{color:var(--mute);font-size:12px}
+  #lidarFrame{width:100%;height:calc(100vh - 118px);border:0;display:block;background:var(--bg)}
+  #lidarMsg{display:none;padding:30px 18px;color:var(--mute)}
+  #toast{position:fixed;right:18px;bottom:18px;max-width:340px;background:var(--panel);border:1px solid var(--warn);border-radius:8px;padding:12px 14px;display:none;cursor:pointer;box-shadow:0 6px 24px rgba(0,0,0,.4);z-index:9}
+  #toast b{color:var(--warn)}
+  table.bk{width:100%;border-collapse:collapse;font-size:12px;font-variant-numeric:tabular-nums}
+  table.bk th{color:var(--mute);font-weight:500;text-align:left;padding:4px 6px;border-bottom:1px solid var(--line)}
+  table.bk td{padding:5px 6px;border-bottom:1px solid var(--line)}
+  table.bk tr{cursor:pointer} table.bk tr:hover td{background:var(--bg)}
+  .chip{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px;vertical-align:middle}
+  .counts{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}
+  .counts span{background:var(--bg);border-radius:6px;padding:4px 8px;font-size:12px;color:var(--mute)}
+  .counts b{color:var(--text)}
+  #bkWrap{max-height:230px;overflow:auto}
+</style>
+</head>
+<body>
+<div id="unsupported">Ce navigateur ne permet pas de lire le port USB. Ouvre ce fichier avec <b>Google Chrome</b> ou <b>Microsoft Edge</b> (sur ordinateur).</div>
+<header>
+  <h1>The Living Map — poste de commande</h1>
+  <div class="tabs">
+    <button id="tabLidar">LiDAR (Raspberry Pi)</button>
+    <button id="tabMission" class="on">Mission · capteurs · balises (LoRa)<span class="badge" id="badge"></span></button>
+  </div>
+  <button class="primary" id="btnConnect">Connecter la Seeeduino</button>
+  <button id="btnDemo">Démo</button>
+  <button id="btnSimW" title="Rejoue un trajet type du Writer + balise HUMAIN (demonstration sans Writer)">Simuler le Writer</button>
+  <button id="btnClear">Effacer le trajet</button>
+  <button id="btnCsv">Exporter CSV</button>
+  <span id="status"><span id="dot"></span><span id="statusTxt">non connecté</span></span>
+</header>
+
+<div class="view" id="viewLidar">
+  <div id="lidarBar">
+    <span class="mute">Adresse du Pi :</span>
+    <input id="piUrl" spellcheck="false">
+    <button id="btnPiLoad" class="primary">Afficher</button>
+    <button data-pi="http://10.42.0.1:8080">Wi-Fi LIDAR-ROBOT</button>
+    <button data-pi="http://192.168.1.163:8080">Box (routeur)</button>
+    <button data-pi="http://rastsyp2026.local:8080">rastsyp2026.local</button>
+    <button id="btnPiTab">Ouvrir dans un onglet</button>
+    <span class="mute">La liaison LoRa reste active quand tu changes d'onglet.</span>
+  </div>
+  <div id="lidarMsg"></div>
+  <iframe id="lidarFrame" title="LiDAR TG30 en direct"></iframe>
+</div>
+
+<div class="view on" id="viewMission">
+<main>
+  <section class="card" id="mapWrap">
+    <h2>Carte (vue de dessus) · départ = entrée (0,0) · 1 carreau = 50 cm</h2>
+    <div id="pickHint">Clique sur la carte à l'endroit où l'Executor doit aller.</div>
+    <canvas id="map" width="1200" height="800"></canvas>
+    <div class="legend">
+      <span><i style="background:var(--path)"></i>trajet</span>
+      <span><i style="background:var(--robot);height:9px;width:9px;border-radius:50%"></i>robot</span>
+      <span><i style="background:var(--warn);height:9px;width:9px;border-radius:50%"></i>mur devant</span>
+      <span><i style="background:var(--door);height:9px;width:9px;border-radius:50%"></i>porte</span>
+      <span><i style="background:#c678dd;height:9px;width:9px;border-radius:50%"></i>gaz détecté</span>
+      <span><i style="background:#ff5d5d;height:9px;width:9px;border-radius:50%"></i>feu</span>
+      <span><i style="background:#61d4ff;height:9px;width:9px;border-radius:50%"></i>humain</span>
+      <span><i style="background:#98c379;height:9px;width:9px;border-radius:50%"></i>animal</span>
+      <span><i style="background:#e5e5e5;height:9px;width:9px;border-radius:50%"></i>balise posée</span>
+      <span><i style="background:var(--exec)"></i>Executor</span>
+      <span><i style="background:transparent;border:1px dashed var(--mute);height:9px"></i>arène 7,2 × 4,8 m</span>
+    </div>
+    <div class="note">Position estimée par le temps (encodeurs désactivés) : la forme du trajet est juste, les longueurs dépendent du réglage <code>CM_PER_S</code> / <code>STEP_DEG</code>.</div>
+  </section>
+
+  <aside class="side">
+    <div class="card">
+      <h2>État actuel</h2>
+      <div class="stats">
+        <div class="stat wide"><div class="k">état</div><div class="v" id="etat">—</div></div>
+        <div class="stat"><div class="k">mur gauche avant / arrière (cm)</div><div class="v" id="vL">—</div></div>
+        <div class="stat"><div class="k">devant F (cm)</div><div class="v" id="vF">—</div></div>
+        <div class="stat"><div class="k">droite (cm)</div><div class="v" id="vRt">—</div></div>
+        <div class="stat"><div class="k">gaz (0–1023)</div><div class="v" id="vG">—</div></div>
+        <div class="stat"><div class="k">vitesse</div><div class="v" id="vV">—</div></div>
+        <div class="stat"><div class="k">correction</div><div class="v" id="vC">—</div></div>
+        <div class="stat"><div class="k">position x, y (cm)</div><div class="v" id="vP">—</div></div>
+        <div class="stat"><div class="k">cap (°)</div><div class="v" id="vH">—</div></div>
+        <div class="stat"><div class="k">signal RSSI</div><div class="v" id="vR">—</div></div>
+        <div class="stat"><div class="k">paquets / s</div><div class="v" id="vHz">—</div></div>
+        <div class="stat wide"><div class="k">distance parcourue (estimée)</div><div class="v" id="vD">0 cm</div></div>
+        <div class="stat wide"><div class="k">radio du PC (Seeeduino)</div><div class="v" id="vRadio" style="font-size:14px">—</div></div>
+      </div>
+    </div>
+    <div class="card">
+      <h2>Executor — ordres</h2>
+      <div class="stats">
+        <div class="stat wide"><div class="k">état</div><div class="v" id="vEx">pas encore de nouvelles</div></div>
+        <div class="stat"><div class="k">position x, y (cm)</div><div class="v" id="vExP">—</div></div>
+        <div class="stat"><div class="k">cap (°)</div><div class="v" id="vExH">—</div></div>
+        <div class="stat"><div class="k">cible actuelle</div><div class="v" id="vExT">—</div></div>
+        <div class="stat"><div class="k">points restants</div><div class="v" id="vExN">—</div></div>
+        <div class="stat"><div class="k">signal</div><div class="v" id="vExR">—</div></div>
+        <div class="stat"><div class="k">dernière nouvelle</div><div class="v" id="vExAge">—</div></div>
+      </div>
+      <div class="btns">
+        <button id="btnPick">Aller à un point (clic sur la carte)</button>
+        <button id="btnFollow">Suivre le Writer</button>
+        <button id="btnHome">Retour à l'entrée</button>
+        <button id="btnZero">Position = entrée</button>
+        <button class="danger" id="btnStop">STOP</button>
+      </div>
+      <div id="cmdLog"></div>
+    </div>
+    <div class="card">
+      <h2>Balises et détections (reçues par LoRa)</h2>
+      <div class="counts" id="counts"></div>
+      <div id="bkWrap">
+        <table class="bk"><thead><tr><th>#</th><th>type</th><th>x, y (cm)</th><th>heure</th><th>RSSI</th></tr></thead>
+        <tbody id="bkBody"><tr><td colspan="5" style="color:var(--mute)">aucune pour l'instant</td></tr></tbody></table>
+      </div>
+      <div class="note">Clique sur une ligne pour envoyer l'Executor à cet endroit.</div>
+    </div>
+    <div class="card">
+      <h2>Distance au mur gauche (L) — couloir 20–30 cm</h2>
+      <canvas class="spark" id="sparkL" width="600" height="140"></canvas>
+    </div>
+    <div class="card">
+      <h2>Événements</h2>
+      <div id="log"></div>
+    </div>
+  </aside>
+</main>
+</div>
+<div id="toast"></div>
+
+<script>
+// ---------------- état ----------------
+const ARENA = {w: 720, h: 480};          // cm (arène du projet TheLivingMap)
+let path = [];                            // {t,x,y,cap,etat,L,F,corr,v,r}
+let events = [];                          // {t,x,y,type,txt}
+let lastRx = 0, rxTimes = [], dist = 0;
+let port = null, reader = null, demoTimer = null;
+
+const $ = id => document.getElementById(id);
+if (!('serial' in navigator)) $('unsupported').style.display = 'block';
+
+// ---------------- lecture USB (Web Serial) ----------------
+$('btnConnect').onclick = async () => {
+  if (!('serial' in navigator)) return;
+  try {
+    stopDemo();
+    port = await navigator.serial.requestPort();
+    await port.open({baudRate: 115200});
+    const enc = new TextEncoderStream();
+    enc.readable.pipeTo(port.writable).catch(() => {});
+    writer = enc.writable.getWriter();
+    setStatus('connecté — en attente des robots', 'on');
+    readLoop();
+  } catch (e) {
+    port = null;
+    if (/Failed to open/i.test(e.message))
+      setStatus('port occupé : ferme le moniteur série / l\'IDE Arduino, débranche-rebranche la carte, puis réessaie', '');
+    else setStatus('connexion annulée : ' + e.message, '');
+  }
+};
+
+async function readLoop() {
+  const dec = new TextDecoderStream();
+  port.readable.pipeTo(dec.writable).catch(()=>{});
+  reader = dec.readable.getReader();
+  let buf = '';
+  try {
+    while (true) {
+      const {value, done} = await reader.read();
+      if (done) break;
+      buf += value;
+      let i;
+      while ((i = buf.indexOf('\n')) >= 0) {
+        handleLine(buf.slice(0, i).trim());
+        buf = buf.slice(i + 1);
+      }
+    }
+  } catch (e) { setStatus('déconnecté : ' + e.message, ''); }
+}
+
+// ---------------- analyse des lignes ----------------
+// $T,etat,L,F,corr,v,x,y,cap,R-33     |   $E,texte,R-30
+function handleLine(line) {
+  if (line.startsWith('// HB')) {                       // signe de vie de la Seeeduino du PC (toutes les 5 s)
+    const m = line.match(/tx=(\d+) fail=(\d+) rx=(\d+)/);
+    radioHb = performance.now();
+    if (m) $('vRadio').textContent = 'OK · reçus ' + m[3] + ' · envoyés ' + m[1] + (+m[2] ? ' · échecs ' + m[2] : '');
+    return;
+  }
+  if (!line.startsWith('$') && !line.startsWith('#')) return;
+  let rssi = null;
+  const r = line.match(/,R(-?\d+)\s*$/);
+  if (r) { rssi = +r[1]; line = line.slice(0, r.index); }
+  const f = line.split(',');
+  if (f[0][0] === '#') { handleExec(f, rssi); draw(); return; }
+  const now = performance.now();
+  if (f[0] === '$T' && f.length >= 9) {
+    const p = {t: Date.now(), etat: f[1], L: +f[2], F: +f[3], corr: +f[4], v: +f[5],
+               x: +f[6], y: +f[7], cap: +f[8], r: rssi,
+               Lr: f.length >= 10 ? +f[9] : null,
+               Rt: f.length >= 11 ? +f[10] : null, gas: f.length >= 12 ? +f[11] : null};
+    if ([p.x, p.y, p.cap].some(Number.isNaN)) return;
+    const last = path[path.length - 1];
+    if (last) {
+      const d = Math.hypot(p.x - last.x, p.y - last.y);
+      if (d > 300) return;               // saut impossible : paquet abîmé
+      dist += d;
+    }
+    path.push(p);
+    tick(now, rssi);
+    updatePanel(p);
+  } else if (f[0] === '$E') {
+    const txt = f.slice(1).join(',');
+    const last = path[path.length - 1] || {x: 0, y: 0};
+    let type = 'info';
+    if (/PORTE/.test(txt)) type = 'door';
+    else if (/GAZ DETECTE|GAZ/.test(txt)) type = 'gas';
+    else if (/FEU|FIRE|FLAMME/.test(txt)) type = 'fire';
+    else if (/HUMAIN|HUMAN|PERSONNE|VICTIME/.test(txt)) type = 'human';
+    else if (/ANIMAL/.test(txt)) type = 'animal';
+    else if (/BALISE|BEACON/.test(txt)) type = 'beacon';
+    else if (/MUR/.test(txt)) type = 'wall';
+    if (/DEPART/.test(txt)) { path = []; events = []; dist = 0; bkN = 0; renderBeacons(); }
+    if (!/VIVANT/.test(txt) || events.length === 0 || !/VIVANT/.test(events[events.length-1].txt))
+      addEvent({t: Date.now(), x: last.x, y: last.y, type, txt, r: rssi});
+    tick(now, rssi);
+    addLog(txt);
+  } else if (f[0] === '$P' && f.length >= 6) {
+    // trajectoire du Writer (encodeurs) jusqu'a la balise :  $P,id,seq,nseq,x,y,x,y,...
+    const id = f[1], seq = +f[2], nseq = +f[3];
+    const pp = pathParts[id] && pathParts[id].n === nseq ? pathParts[id] : (pathParts[id] = {n: nseq, c: {}});
+    const pts = [];
+    for (let i = 4; i + 1 < f.length; i += 2) pts.push({x: +f[i], y: +f[i + 1]});
+    pp.c[seq] = pts;
+    let full = [];
+    for (let i = 1; i <= nseq; i++) { if (!pp.c[i]) { full = null; break; } full = full.concat(pp.c[i]); }
+    if (full && full.length >= 2 && !beaconPaths[id]) {
+      beaconPaths[id] = full;
+      addLog('Trajectoire reçue pour la balise ' + id + ' : ' + full.length + ' points');
+      renderBeacons();
+    }
+    tick(now, rssi);
+  } else if (f[0] === '$B' && f.length >= 5) {
+    // balise avec sa propre position :  $B,id,type,x,y[,texte]   (type: FIRE GAS HUMAN ANIMAL BEACON ...)
+    const map = {FIRE: 'fire', FEU: 'fire', GAS: 'gas', GAZ: 'gas', HUMAN: 'human', HUMAIN: 'human',
+                 ANIMAL: 'animal', REPEATER: 'beacon', BEACON: 'beacon', BALISE: 'beacon', STAIRS: 'info', DEBRIS: 'info'};
+    const type = map[f[2].toUpperCase()] || 'beacon';
+    const x = +f[3], y = +f[4];
+    if (!Number.isNaN(x) && !Number.isNaN(y)) {
+      const extra = f.length > 5 ? (/^\d+$/.test(f[5]) ? 'confiance ' + f[5] + ' %' : f.slice(5).join(',')) : '';
+      const txt = 'Balise ' + f[1] + ' · ' + f[2] + (extra ? ' · ' + extra : '');
+      addEvent({t: Date.now(), x, y, type, txt, r: rssi, id: f[1]});
+      tick(now, rssi); addLog(txt);
+    }
+  }
+  draw();
+}
+
+function tick(now, rssi) {
+  lastRx = now;
+  rxTimes.push(now);
+  rxTimes = rxTimes.filter(t => now - t < 3000);
+  $('vHz').textContent = (rxTimes.length / 3).toFixed(1);
+  if (rssi !== null) $('vR').textContent = rssi + ' dBm';
+}
+
+function updatePanel(p) {
+  $('etat').textContent = p.etat;
+  $('vL').textContent = p.Lr !== null && !Number.isNaN(p.Lr) ? p.L + ' / ' + (p.Lr >= 200 ? '200+' : p.Lr) : p.L; $('vF').textContent = p.F >= 200 ? '200+' : p.F;
+  $('vV').textContent = p.v + ' %'; $('vC').textContent = p.corr;
+  $('vP').textContent = p.x + ', ' + p.y; $('vH').textContent = p.cap;
+  $('vD').textContent = Math.round(dist) + ' cm';
+  if (p.Rt !== null) $('vRt').textContent = p.Rt >= 200 ? '200+' : p.Rt;
+  if (p.gas !== null) $('vG').textContent = p.gas;
+  $('vL').style.color = (p.L < 20 || p.L > 30) ? 'var(--robot)' : '';
+  $('vL').style.color = (p.L < 10) ? 'var(--warn)' : $('vL').style.color;
+}
+
+function addLog(txt) {
+  const d = new Date();
+  const el = document.createElement('div');
+  el.innerHTML = d.toLocaleTimeString() + ' · <b></b>';
+  el.querySelector('b').textContent = txt;
+  $('log').prepend(el);
+}
+
+function setStatus(txt, cls) { $('statusTxt').textContent = txt; $('dot').className = cls; }
+setInterval(() => {
+  if (!port && !demoTimer) return;
+  const age = performance.now() - lastRx;
+  if (lastRx && age > 2000) setStatus('plus de données depuis ' + Math.round(age / 1000) + ' s', 'stale');
+  else if (lastRx) setStatus('en direct', 'on');
+}, 500);
+
+// ---------------- dessin ----------------
+const cv = $('map'), ctx = cv.getContext('2d');
+function view() {
+  // cadre : arène + trajet, avec marge
+  let minX = -20, maxX = ARENA.w + 20, minY = -ARENA.h / 2 - 20, maxY = ARENA.h / 2 + 20;
+  const extra = [...execTrail];
+  if (exec.known) extra.push(exec);
+  if (exec.tx !== null) extra.push({x: exec.tx, y: exec.ty});
+  for (const p of [...path, ...extra]) { minX = Math.min(minX, p.x - 40); maxX = Math.max(maxX, p.x + 40);
+                          minY = Math.min(minY, p.y - 40); maxY = Math.max(maxY, p.y + 40); }
+  const s = Math.min(cv.width / (maxX - minX), cv.height / (maxY - minY));
+  const ox = (cv.width - (maxX - minX) * s) / 2, oy = (cv.height - (maxY - minY) * s) / 2;
+  // x robot -> droite de l'écran, y robot (gauche) -> haut de l'écran
+  return {s, ox, oy, X: x => ox + (x - minX) * s, Y: y => cv.height - oy - (y - minY) * s, minX, maxX, minY, maxY};
+}
+
+let lastView = null;
+function draw() {
+  const v = view(); lastView = v;
+  ctx.clearRect(0, 0, cv.width, cv.height);
+  // grille 50 cm
+  ctx.strokeStyle = getCss('--grid'); ctx.lineWidth = 1;
+  for (let x = Math.ceil(v.minX / 50) * 50; x <= v.maxX; x += 50) line(v.X(x), 0, v.X(x), cv.height);
+  for (let y = Math.ceil(v.minY / 50) * 50; y <= v.maxY; y += 50) line(0, v.Y(y), cv.width, v.Y(y));
+  // arène (supposée centrée sur la ligne de départ)
+  ctx.setLineDash([8, 6]); ctx.strokeStyle = getCss('--mute');
+  ctx.strokeRect(v.X(0), v.Y(ARENA.h / 2), ARENA.w * v.s, ARENA.h * v.s);
+  ctx.setLineDash([]);
+  // trajet
+  if (path.length > 1) {
+    ctx.strokeStyle = getCss('--path'); ctx.lineWidth = 3; ctx.lineJoin = 'round';
+    ctx.beginPath(); ctx.moveTo(v.X(path[0].x), v.Y(path[0].y));
+    for (const p of path) ctx.lineTo(v.X(p.x), v.Y(p.y));
+    ctx.stroke();
+  }
+  // départ
+  ctx.fillStyle = getCss('--text'); ctx.font = '22px system-ui';
+  circle(v.X(0), v.Y(0), 6, getCss('--text')); ctx.fillText('départ', v.X(0) + 10, v.Y(0) - 10);
+  // événements
+  for (const e of events) {
+    if (e.type === 'wall') circle(v.X(e.x), v.Y(e.y), 7, getCss('--warn'));
+    if (e.type === 'door') circle(v.X(e.x), v.Y(e.y), 8, getCss('--door'));
+    if (KEY[e.type]) {
+      circle(v.X(e.x), v.Y(e.y), 11, TYPES[e.type].col);
+      ctx.fillStyle = '#0b0e12'; ctx.font = 'bold 14px system-ui'; ctx.textAlign = 'center';
+      ctx.fillText(e.n, v.X(e.x), v.Y(e.y) + 5); ctx.textAlign = 'left';
+    }
+  }
+  // robot
+  const p = path[path.length - 1];
+  if (p) {
+    const a = p.cap * Math.PI / 180, X = v.X(p.x), Y = v.Y(p.y), r = Math.max(10, 20 * v.s);
+    ctx.save(); ctx.translate(X, Y); ctx.rotate(-a);
+    ctx.fillStyle = getCss('--robot');
+    ctx.beginPath(); ctx.moveTo(r * 1.4, 0); ctx.lineTo(-r, r * 0.8); ctx.lineTo(-r * 0.5, 0); ctx.lineTo(-r, -r * 0.8); ctx.closePath(); ctx.fill();
+    // faisceau capteur gauche (longueur = L)
+    ctx.strokeStyle = 'rgba(242,193,78,.45)'; ctx.setLineDash([5, 5]); ctx.lineWidth = 2;
+    line(0, 0, 0, -Math.min(p.L, 200) * v.s);
+    ctx.strokeStyle = 'rgba(232,118,92,.45)';
+    line(0, 0, Math.min(p.F, 200) * v.s, 0);
+    ctx.restore(); ctx.setLineDash([]);
+  }
+  drawExec(v);
+  drawSpark();
+}
+
+function drawSpark() {
+  const c = $('sparkL'), g = c.getContext('2d');
+  g.clearRect(0, 0, c.width, c.height);
+  const pts = path.slice(-120), max = 60;
+  const Y = v => c.height - Math.min(v, max) / max * c.height;
+  g.fillStyle = 'rgba(79,179,169,.12)'; g.fillRect(0, Y(30), c.width, Y(20) - Y(30));
+  g.strokeStyle = getCss('--grid'); g.lineWidth = 1;
+  [10, 20, 30, 40, 50].forEach(v => { g.beginPath(); g.moveTo(0, Y(v)); g.lineTo(c.width, Y(v)); g.stroke(); });
+  g.fillStyle = getCss('--mute'); g.font = '18px system-ui'; g.fillText('20', 4, Y(20) - 3); g.fillText('30', 4, Y(30) - 3);
+  if (pts.length < 2) return;
+  g.strokeStyle = getCss('--robot'); g.lineWidth = 2.5; g.beginPath();
+  pts.forEach((p, i) => { const x = i / 119 * c.width; i ? g.lineTo(x, Y(p.L)) : g.moveTo(x, Y(p.L)); });
+  g.stroke();
+}
+
+function line(a, b, c, d) { ctx.beginPath(); ctx.moveTo(a, b); ctx.lineTo(c, d); ctx.stroke(); }
+function circle(x, y, r, col) { ctx.fillStyle = col; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); }
+function getCss(n) { return getComputedStyle(document.documentElement).getPropertyValue(n).trim(); }
+
+// ---------------- EXECUTOR : ordres et état ----------------
+let writer = null;
+let exec = {known: false, etat: '', x: 0, y: 0, cap: 0, n: 0, tx: null, ty: null, r: null, t: 0};
+let execTrail = [];
+let pickMode = false;
+let cmdQueue = [], inFlight = null, nextId = 1 + Math.floor(Math.random() * 500);
+
+function handleExec(f, rssi) {
+  if (f[0] === '#A') { onAck(+f[1]); return; }
+  if (f[0] === '#S' && f.length >= 8) {
+    const n = +f[5];
+    exec = {known: true, etat: f[1], x: +f[2], y: +f[3], cap: +f[4], n,
+            tx: n > 0 ? +f[6] : null, ty: n > 0 ? +f[7] : null, r: rssi, t: performance.now()};
+    const l = execTrail[execTrail.length - 1];
+    if (!l || Math.hypot(l.x - exec.x, l.y - exec.y) > 2) execTrail.push({x: exec.x, y: exec.y});
+    const names = {ARRET: "à l'arrêt", ROUTE: 'en route', ARRIVE: 'arrivé', BLOQUE: 'BLOQUÉ (roues)', SUIT: 'suit le Writer', ATTEND: 'attend le Writer'};
+    $('vEx').textContent = names[exec.etat] || exec.etat;
+    $('vEx').style.color = exec.etat === 'BLOQUE' ? 'var(--warn)' : '';
+    $('vExP').textContent = exec.x + ', ' + exec.y;
+    $('vExH').textContent = exec.cap;
+    $('vExT').textContent = exec.tx === null ? '—' : exec.tx + ', ' + exec.ty;
+    $('vExN').textContent = exec.n;
+    if (rssi !== null) $('vExR').textContent = rssi + ' dBm';
+  }
+}
+
+function addCmdLog(label) {
+  const el = document.createElement('div');
+  el.innerHTML = new Date().toLocaleTimeString() + ' · <b></b> — <span></span>';
+  el.querySelector('b').textContent = label;
+  $('cmdLog').prepend(el);
+  return el;
+}
+function setCmd(c, txt, cls) { const sp = c.el.querySelector('span'); sp.textContent = txt; sp.className = cls; }
+
+function enqueue(cmd, label) { cmdQueue.push({cmd, label}); pump(); }
+function pump() {
+  if (inFlight || !cmdQueue.length) return;
+  const c = cmdQueue.shift();
+  c.id = nextId++; if (nextId > 999) nextId = 1;
+  c.tries = 0; c.el = addCmdLog(c.label);
+  inFlight = c; sendNow();
+}
+function sendNow() {
+  const c = inFlight; if (!c) return;
+  if (c.tries >= 6) { setCmd(c, "échec : l'Executor ne répond pas", 'fail'); inFlight = null; pump(); return; }
+  c.tries++;
+  const line = '#C,' + c.id + ',' + c.cmd;
+  if (writer) writer.write(line + '\n').catch(() => {});
+  else if (demoTimer) simCommand(line);
+  else { setCmd(c, 'non connecté (clique sur « Connecter la Seeeduino »)', 'fail'); inFlight = null; cmdQueue = []; return; }
+  setCmd(c, c.tries === 1 ? 'envoyé…' : 'renvoi ' + c.tries + '…', 'wait');
+  clearTimeout(c.timer); c.timer = setTimeout(sendNow, 1600);
+}
+function onAck(id) {
+  if (inFlight && inFlight.id === id) {
+    clearTimeout(inFlight.timer); setCmd(inFlight, 'reçu par l\'Executor ✓', 'ok');
+    inFlight = null; pump();
+  }
+}
+
+function setPick(on) {
+  pickMode = on;
+  $('btnPick').classList.toggle('active', on);
+  $('btnPick').textContent = on ? 'Clique sur la carte… (annuler)' : 'Aller à un point (clic sur la carte)';
+  $('map').classList.toggle('pick', on);
+  $('pickHint').style.display = on ? 'block' : 'none';
+}
+$('btnPick').onclick = () => setPick(!pickMode);
+$('map').addEventListener('click', e => {
+  if (!pickMode || !lastView) return;
+  const rect = cv.getBoundingClientRect();
+  const cx = (e.clientX - rect.left) * cv.width / rect.width;
+  const cy = (e.clientY - rect.top) * cv.height / rect.height;
+  const v = lastView;
+  const x = Math.round((cx - v.ox) / v.s + v.minX);
+  const y = Math.round((cv.height - v.oy - cy) / v.s + v.minY);
+  setPick(false);
+  enqueue('GOTO,' + x + ',' + y, 'Aller à (' + x + ', ' + y + ')');
+});
+$('btnHome').onclick = () => enqueue('HOME', "Retour à l'entrée");
+$('btnZero').onclick = () => {
+  if (confirm("L'Executor est-il posé à l'entrée, tourné dans le sens de départ ? Sa position sera remise à (0,0).")) {
+    execTrail = []; enqueue('ZERO', 'Position = entrée (0,0)');
+  }
+};
+$('btnStop').onclick = () => {
+  cmdQueue = [];
+  if (inFlight) { clearTimeout(inFlight.timer); setCmd(inFlight, 'annulé par STOP', 'fail'); inFlight = null; }
+  enqueue('STOP', 'STOP');
+};
+// Suivre le Writer : on envoie son trajet (un point tous les 40 cm), puis le suivi en direct
+$('btnFollow').onclick = () => {
+  const pts = [];
+  for (const p of path) {
+    const l = pts[pts.length - 1];
+    if (!l || Math.hypot(p.x - l.x, p.y - l.y) >= 40) pts.push({x: Math.round(p.x), y: Math.round(p.y)});
+  }
+  const last = path[path.length - 1];
+  if (last && pts.length && Math.hypot(last.x - pts[pts.length - 1].x, last.y - pts[pts.length - 1].y) > 10)
+    pts.push({x: Math.round(last.x), y: Math.round(last.y)});
+  const use = pts.slice(-55);
+  if (use.length) {
+    enqueue('GOTO,' + use[0].x + ',' + use[0].y, 'Trajet du Writer : point 1/' + use.length);
+    for (let i = 1; i < use.length; i += 6) {
+      const chunk = use.slice(i, i + 6);
+      enqueue('WP,' + chunk.map(p => p.x + ',' + p.y).join(','),
+              'Trajet du Writer : points ' + (i + 1) + '–' + (i + chunk.length) + '/' + use.length);
+    }
+  }
+  enqueue('FOLLOW', 'Suivre le Writer en direct');
+};
+
+function drawExec(v) {
+  if (execTrail.length > 1) {
+    ctx.strokeStyle = getCss('--exec'); ctx.lineWidth = 3; ctx.setLineDash([]);
+    ctx.beginPath(); ctx.moveTo(v.X(execTrail[0].x), v.Y(execTrail[0].y));
+    for (const p of execTrail) ctx.lineTo(v.X(p.x), v.Y(p.y));
+    ctx.stroke();
+  }
+  if (!exec.known) return;
+  const X = v.X(exec.x), Y = v.Y(exec.y);
+  if (exec.tx !== null) {                       // cible : croix + ligne pointillée
+    const TX = v.X(exec.tx), TY = v.Y(exec.ty);
+    ctx.strokeStyle = getCss('--exec'); ctx.lineWidth = 2; ctx.setLineDash([6, 6]);
+    line(X, Y, TX, TY); ctx.setLineDash([]);
+    ctx.lineWidth = 3; line(TX - 10, TY - 10, TX + 10, TY + 10); line(TX - 10, TY + 10, TX + 10, TY - 10);
+  }
+  const a = exec.cap * Math.PI / 180, r = Math.max(10, 20 * v.s);
+  ctx.save(); ctx.translate(X, Y); ctx.rotate(-a);
+  ctx.fillStyle = getCss('--exec');
+  ctx.beginPath(); ctx.moveTo(r * 1.4, 0); ctx.lineTo(-r, r * 0.8); ctx.lineTo(-r * 0.5, 0); ctx.lineTo(-r, -r * 0.8); ctx.closePath(); ctx.fill();
+  ctx.restore();
+  ctx.fillStyle = getCss('--exec'); ctx.font = '20px system-ui'; ctx.fillText('Executor', X + 14, Y + 26);
+}
+
+setInterval(() => {
+  if (port && radioHb && performance.now() - radioHb > 12000) { $('vRadio').textContent = 'muette depuis ' + Math.round((performance.now() - radioHb) / 1000) + ' s'; $('vRadio').style.color = 'var(--warn)'; }
+  else $('vRadio').style.color = '';
+  if (!exec.known) return;
+  const age = (performance.now() - exec.t) / 1000;
+  $('vExAge').textContent = age < 2 ? 'à l\'instant' : 'il y a ' + Math.round(age) + ' s';
+  $('vExAge').style.color = age > 5 ? 'var(--warn)' : '';
+}, 500);
+
+// ---- Executor simulé (uniquement en mode Démo, sans Seeeduino) ----
+let sim = {x: 0, y: 0, cap: 0, q: [], follow: false, lastId: -1, timer: null};
+function simCommand(line) {
+  const f = line.split(','), id = +f[1], cmd = f[2];
+  if (id !== sim.lastId) {
+    sim.lastId = id;
+    if (cmd === 'GOTO') { sim.follow = false; sim.q = [{x: +f[3], y: +f[4]}]; }
+    else if (cmd === 'WP') { for (let i = 3; i + 1 < f.length; i += 2) sim.q.push({x: +f[i], y: +f[i + 1]}); }
+    else if (cmd === 'FOLLOW') sim.follow = true;
+    else if (cmd === 'HOME') { sim.follow = false; sim.q = [{x: 0, y: 0}]; }
+    else if (cmd === 'STOP') { sim.follow = false; sim.q = []; }
+    else if (cmd === 'ZERO') { sim.follow = false; sim.q = []; sim.x = sim.y = sim.cap = 0; }
+  }
+  setTimeout(() => handleLine('#A,' + id + ',R-42'), 300);
+}
+function simTick() {
+  if (sim.follow && path.length) {
+    const w = path[path.length - 1], ref = sim.q[sim.q.length - 1] || sim;
+    if (Math.hypot(w.x - ref.x, w.y - ref.y) >= 30) sim.q.push({x: w.x, y: w.y});
+  }
+  const t = sim.q[0];
+  if (t) {
+    const dx = t.x - sim.x, dy = t.y - sim.y, d = Math.hypot(dx, dy);
+    sim.cap = Math.round(Math.atan2(dy, dx) * 180 / Math.PI);
+    if (d < 6) sim.q.shift();
+    else { const st = Math.min(6, d); sim.x += st * dx / d; sim.y += st * dy / d; }
+  }
+  const etat = sim.q.length ? (sim.follow ? 'SUIT' : 'ROUTE') : (sim.follow ? 'ATTEND' : 'ARRET');
+  const n = sim.q.length, tx = n ? Math.round(sim.q[0].x) : 0, ty = n ? Math.round(sim.q[0].y) : 0;
+  handleLine(`#S,${etat},${Math.round(sim.x)},${Math.round(sim.y)},${sim.cap},${n},${tx},${ty},R-45`);
+}
+
+// ---------------- boutons ----------------
+$('btnClear').onclick = () => { path = []; events = []; dist = 0; execTrail = []; $('log').innerHTML = ''; bkN = 0; unseen = 0; renderBeacons(); updateBadge(); draw(); };
+$('btnCsv').onclick = () => {
+  const rows = ['heure,etat,L_avant_cm,L_arriere_cm,F_cm,droite_cm,gaz,corr,vitesse_pct,x_cm,y_cm,cap_deg,rssi'];
+  for (const p of path) rows.push([new Date(p.t).toISOString(), p.etat, p.L, p.Lr ?? '', p.F, p.Rt ?? '', p.gas ?? '', p.corr, p.v, p.x, p.y, p.cap, p.r ?? ''].join(','));
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([rows.join('\n')], {type: 'text/csv'}));
+  a.download = 'trajet_robot_' + new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-') + '.csv';
+  a.click();
+};
+
+// ---------------- démo (sans robot) ----------------
+$('btnDemo').onclick = () => demoTimer ? stopDemo() : startDemo();
+function stopDemo() { clearInterval(demoTimer); demoTimer = null; clearInterval(sim.timer); sim.timer = null; $('btnDemo').textContent = 'Démo'; }
+function startDemo() {
+  $('btnDemo').textContent = 'Arrêter la démo';
+  clearInterval(sim.timer); sim.timer = setInterval(simTick, 250);
+  handleLine('$E,DEPART,R-35');
+  // parcours simulé : couloir, porte à gauche, tour de pièce
+  const legs = [[0, 300], [90, 0], [0, 120], [90, 0], [0, 150], [-90, 0], [0, 200], [-90, 0], [0, 150]];
+  let x = 0, y = 0, cap = 0, li = 0, done = 0, k = 0;
+  demoTimer = setInterval(() => {
+    const [turn, len] = legs[li % legs.length];
+    if (turn) {
+      cap += turn; li++;
+      handleLine('$E,' + (turn > 0 ? 'PORTE - ENTREE' : 'MUR DEVANT - VIRAGE DROITE') + ',R-40');
+      return;
+    }
+    const step = 5; x += step * Math.cos(cap * Math.PI / 180); y += step * Math.sin(cap * Math.PI / 180); done += step;
+    const L = Math.round(25 + 4 * Math.sin(k++ / 4)), et = Math.abs(L - 25) <= 4 ? 'SUIVI' : 'CORRIGE';
+    handleLine(`$T,${et},${L},${Math.max(20, 200 - done)},${Math.round((25 - L) * 1.5)},${et === 'SUIVI' ? 50 : 40},${Math.round(x)},${Math.round(y)},${cap},R-${38 + (k % 5)}`);
+    if (k === 30) handleLine('$E,GAZ DETECTE,R-41');
+    if (k === 55) handleLine('$E,HUMAIN DETECTE,R-44');
+    if (k === 80) {
+      handleLine('$B,7,FIRE,' + Math.round(x + 40) + ',' + Math.round(y) + ',T=68C,R-47');
+      const tr = path.filter((p, i) => i % 6 === 0).map(p => Math.round(p.x) + ',' + Math.round(p.y));
+      tr.push(Math.round(x + 40) + ',' + Math.round(y));
+      const ch = []; for (let i = 0; i < tr.length; i += 8) ch.push(tr.slice(i, i + 8));
+      ch.forEach((c, i) => setTimeout(() => handleLine('$P,7,' + (i + 1) + ',' + ch.length + ',' + c.join(',') + ',R-47'), 400 * (i + 1)));
+    }
+    if (done >= len) { li++; done = 0; }
+  }, 250);
+}
+
+// ---------------- simulation du Writer (trajet type + balise HUMAIN) : test du poste sans le Writer ----------------
+const SIM_TRAIL = '0,0;4,2;13,1;21,2;28,4;36,10;39,17;44,25;44,32;49,40;51,49;49,59;46,68;44,80;40,90;37,99;36,105;45,107;52,106;59,106;69,110;77,114;87,117;91,119;96,119;99,120;103,120;105,120'.split(';').map(q => q.split(',').map(Number));
+const SIM_ROUTE = '0,0,45,5,48,50,36,105,70,110,105,120';
+let simW = null;
+$('btnSimW').onclick = () => {
+  if (simW) { clearInterval(simW); simW = null; $('btnSimW').textContent = 'Simuler le Writer'; return; }
+  $('btnSimW').textContent = 'Arrêter la simulation';
+  handleLine('$E,DEPART');
+  let i = 0;
+  simW = setInterval(() => {
+    if (i < SIM_TRAIL.length) {
+      const [x, y] = SIM_TRAIL[i], [px, py] = SIM_TRAIL[Math.max(0, i - 1)];
+      const cap = i ? Math.round(Math.atan2(y - py, x - px) * 180 / Math.PI) : 0;
+      const L = 22 + Math.round(4 * Math.sin(i / 3));
+      handleLine('$T,FOLLOW,' + L + ',' + (120 + (i % 7) * 10) + ',' + (25 - L) + ',62,' + x + ',' + y + ',' + cap + ',R-' + (70 + i % 6));
+      i++;
+      return;
+    }
+    clearInterval(simW); simW = null; $('btnSimW').textContent = 'Simuler le Writer';
+    const [ex, ey] = SIM_TRAIL[SIM_TRAIL.length - 1];
+    handleLine('$B,1,HUMAN,' + ex + ',' + ey + ',87,R-74');
+    const v = SIM_ROUTE.split(','), pts = [];
+    for (let k = 0; k + 1 < v.length; k += 2) pts.push(v[k] + ',' + v[k + 1]);
+    const ch = []; for (let k = 0; k < pts.length; k += 8) ch.push(pts.slice(k, k + 8));
+    ch.forEach((c, k) => setTimeout(() => handleLine('$P,1,' + (k + 1) + ',' + ch.length + ',' + c.join(',') + ',R-74'), 500 * (k + 1)));
+  }, 400);
+};
+
+// ---------------- balises / détections ----------------
+const TYPES = {
+  fire:   {lab: 'Feu',     col: '#ff5d5d', alert: true},
+  human:  {lab: 'Humain',  col: '#61d4ff', alert: true},
+  gas:    {lab: 'Gaz',     col: '#c678dd', alert: true},
+  animal: {lab: 'Animal',  col: '#98c379', alert: true},
+  beacon: {lab: 'Balise',  col: '#e5e5e5', alert: false},
+  door:   {lab: 'Porte',   col: '#7aa2f7', alert: false},
+};
+const KEY = {fire: 1, human: 1, gas: 1, animal: 1, beacon: 1};
+let bkN = 0, unseen = 0;
+let pathParts = {}, beaconPaths = {}, radioHb = 0;
+// route propre pour l'Executor : points espaces d'au moins 30 cm, 24 max, finit sur la balise
+function routeTo(raw, end) {
+  if (raw.length <= 25) {                               // trajectoire deja nettoyee : on la garde point par point
+    const r = raw.map(p => ({x: Math.round(p.x), y: Math.round(p.y)})).filter(p => Math.hypot(p.x, p.y) >= 10);
+    return r.length ? r : [{x: Math.round(end.x), y: Math.round(end.y)}];
+  }
+  let pts = [];
+  for (const p of raw) { const l = pts[pts.length - 1]; if (!l || Math.hypot(p.x - l.x, p.y - l.y) >= 30) pts.push({x: Math.round(p.x), y: Math.round(p.y)}); }
+  const l = pts[pts.length - 1];
+  if (!l || Math.hypot(l.x - end.x, l.y - end.y) > 10) pts.push({x: Math.round(end.x), y: Math.round(end.y)});
+  while (pts.length > 1 && Math.hypot(pts[0].x, pts[0].y) < 10) pts.shift();   // l'Executor est deja a l'entree
+  if (pts.length > 24) { const k = (pts.length - 1) / 23, keep = []; for (let i = 0; i < 24; i++) keep.push(pts[Math.round(i * k)]); pts = keep; }
+  return pts;
+}
+function sendRoute(pts, label) {
+  enqueue('GOTO,' + pts[0].x + ',' + pts[0].y, label + ' : point 1/' + pts.length);
+  for (let i = 1; i < pts.length; i += 6) {
+    const ch = pts.slice(i, i + 6);
+    enqueue('WP,' + ch.map(p => p.x + ',' + p.y).join(','), label + ' : points ' + (i + 1) + '-' + (i + ch.length) + '/' + pts.length);
+  }
+}
+function addEvent(e) {
+  if (KEY[e.type]) e.n = ++bkN;
+  events.push(e);
+  if (TYPES[e.type]) renderBeacons();
+  if (TYPES[e.type] && TYPES[e.type].alert) {
+    if (current !== 'mission') { unseen++; updateBadge(); }
+    toast(e);
+  }
+}
+function renderBeacons() {
+  const list = events.filter(e => TYPES[e.type]);
+  const c = {}; list.forEach(e => c[e.type] = (c[e.type] || 0) + 1);
+  $('counts').innerHTML = '';
+  Object.keys(TYPES).forEach(k => {
+    const s = document.createElement('span');
+    s.innerHTML = '<i class="chip"></i>' + TYPES[k].lab + ' <b>' + (c[k] || 0) + '</b>';
+    s.querySelector('i').style.background = TYPES[k].col;
+    $('counts').appendChild(s);
+  });
+  const body = $('bkBody'); body.innerHTML = '';
+  if (!list.length) { body.innerHTML = '<tr><td colspan="5" style="color:var(--mute)">aucune pour l\'instant</td></tr>'; return; }
+  list.slice().reverse().forEach(e => {
+    const tr = document.createElement('tr');
+    tr.innerHTML = '<td></td><td><i class="chip"></i><span></span></td><td></td><td></td><td></td>';
+    const td = tr.children;
+    td[0].textContent = e.n || '—';
+    td[1].querySelector('i').style.background = TYPES[e.type].col;
+    td[1].querySelector('span').textContent = TYPES[e.type].lab;
+    td[1].title = e.txt;
+    td[2].textContent = Math.round(e.x) + ', ' + Math.round(e.y);
+    td[3].textContent = new Date(e.t).toLocaleTimeString();
+    td[4].textContent = e.r === null || e.r === undefined ? '—' : e.r + ' dBm';
+    const bp = e.id !== undefined ? beaconPaths[e.id] : null;
+    if (bp) td[1].querySelector('span').textContent += ' · trajet ✓';
+    tr.onclick = () => {
+      const where = TYPES[e.type].lab.toLowerCase() + ' en (' + Math.round(e.x) + ', ' + Math.round(e.y) + ') cm';
+      if (!confirm('Envoyer l\'Executor vers ' + where + (bp ? ' en suivant le trajet du Writer ?' : ' (en ligne droite) ?'))) return;
+      const label = 'Vers ' + TYPES[e.type].lab + ' #' + (e.n || '');
+      if (bp) sendRoute(routeTo(bp, e), label);
+      else enqueue('GOTO,' + Math.round(e.x) + ',' + Math.round(e.y), label);
+    };
+    body.appendChild(tr);
+  });
+}
+let toastTimer = null;
+function toast(e) {
+  const t = $('toast');
+  t.innerHTML = '<b></b><div></div>';
+  t.querySelector('b').textContent = TYPES[e.type].lab + ' détecté';
+  t.querySelector('div').textContent = 'Position ' + Math.round(e.x) + ', ' + Math.round(e.y) + ' cm · ' + e.txt;
+  t.style.display = 'block';
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.style.display = 'none', 7000);
+}
+$('toast').onclick = () => { $('toast').style.display = 'none'; show('mission'); };
+function updateBadge() { $('badge').textContent = unseen; $('badge').style.display = unseen ? 'inline-block' : 'none'; }
+
+// ---------------- onglets : LiDAR / mission ----------------
+let current = 'mission';
+function show(which) {
+  current = which;
+  $('viewLidar').classList.toggle('on', which === 'lidar');
+  $('viewMission').classList.toggle('on', which === 'mission');
+  $('tabLidar').classList.toggle('on', which === 'lidar');
+  $('tabMission').classList.toggle('on', which === 'mission');
+  if (which === 'mission') { unseen = 0; updateBadge(); draw(); }
+  if (which === 'lidar' && !$('lidarFrame').src) loadPi();
+  try { localStorage.setItem('lm_tab', which); } catch (e) {}
+}
+$('tabLidar').onclick = () => show('lidar');
+$('tabMission').onclick = () => show('mission');
+
+function piUrl() {
+  let u = $('piUrl').value.trim();
+  if (u && !/^https?:\/\//.test(u)) u = 'http://' + u;
+  return u;
+}
+let piLoads = 0;
+function loadPi() {
+  const u = piUrl(); if (!u) return;
+  try { localStorage.setItem('lm_pi', u); } catch (e) {}
+  $('lidarMsg').style.display = 'none';
+  $('lidarFrame').style.display = 'block';
+  $('lidarFrame').src = u;
+  // le navigateur ne dit pas si l'iframe a échoué : on teste le serveur du Pi en parallèle
+  const myLoad = ++piLoads;
+  const ctl = new AbortController(); setTimeout(() => ctl.abort(), 3000);
+  fetch(u.replace(/\/$/, '') + '/api/stats', {mode: 'no-cors', cache: 'no-store', signal: ctl.signal})
+    .catch(() => {
+      if (myLoad !== piLoads) return;          // un chargement plus récent a été lancé
+      $('lidarMsg').style.display = 'block'; $('lidarFrame').style.display = 'none';
+      $('lidarMsg').textContent = 'Le Pi ne répond pas à ' + u + '. Vérifie que le PC est sur le même réseau que le Pi (Wi-Fi LIDAR-ROBOT → 10.42.0.1, box → 192.168.1.163), puis clique sur « Afficher ».';
+    });
+}
+let saved = ''; try { saved = localStorage.getItem('lm_pi') || ''; } catch (e) {}
+$('piUrl').value = saved || 'http://10.42.0.1:8080';
+$('btnPiLoad').onclick = loadPi;
+$('piUrl').addEventListener('keydown', e => { if (e.key === 'Enter') loadPi(); });
+document.querySelectorAll('[data-pi]').forEach(b => b.onclick = () => { $('piUrl').value = b.dataset.pi; loadPi(); });
+$('btnPiTab').onclick = () => { const u = piUrl(); if (u) window.open(u, '_blank'); };
+
+renderBeacons();
+let savedTab = 'mission'; try { savedTab = localStorage.getItem('lm_tab') || 'mission'; } catch (e) {}
+show(savedTab === 'lidar' ? 'lidar' : 'mission');
+draw();
+</script>
+</body>
+</html>

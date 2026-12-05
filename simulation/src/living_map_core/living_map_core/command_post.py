@@ -5,7 +5,7 @@ from .beacon_protocol import confidence, priority
 ROLES = ("firetruck", "drone", "ambulance")
 ROLE_TEXT = {"firetruck": "Fire-fighting robot (ground floor)", "drone": "Fire-fighting drone (upper floors, shafts)", "ambulance": "Rescue robot (ambulance)"}
 
-# Which robot can do what. The Command Post picks an executor by CAPABILITY (not by a hard-coded type -> robot table), so a lost robot can be replaced.
+# Which robot can do what. The Command Post picks an executor by CAPABILITY (not by a fixed type -> robot table), so a lost robot can be replaced.
 CAPS = {"firetruck": {"extinguish", "seal_gas", "ground"}, "drone": {"extinguish", "seal_gas", "air", "stairs"}, "ambulance": {"rescue", "ground"}}
 HAZ, VICTIM = ("FIRE", "GAS"), ("HUMAN", "ANIMAL")
 

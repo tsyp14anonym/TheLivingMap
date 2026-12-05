@@ -118,6 +118,3 @@ Pass `map:=<path>` to use another map (for example `maps/proto_arena.json` or `m
 
 ## 5. What is deliberately not in the repository
 `build/`, `install/`, `log/`, caches, the challenge PDFs (organisers' material) and outdated earlier drafts.
-
-## Physical prototype files
-All in [`prototype/`](prototype/README.md): one folder per board, each with its own README.

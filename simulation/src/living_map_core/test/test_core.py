@@ -358,11 +358,12 @@ def test_writer_parks_at_the_van_after_exploration_instead_of_stopping_at_the_fe
 
 
 def test_every_sortie_of_every_robot_is_recorded_exactly_once():
-    s = Simulation("none", True, PROTO, seed=7); seen = {"ambulance": set(), "firetruck": set()}
+    s = Simulation("none", True, PROTO, seed=7); seen = {"ambulance": [], "firetruck": []}      # keep the objects alive: id() values of freed objects can be reused
     while s.t < 400 and not s.final:
         s.step(0.5)
         for role in seen:
-            if s.resp.get(role) is not None: seen[role].add(id(s.resp[role]))
+            cur = s.resp.get(role)
+            if cur is not None and not any(cur is x for x in seen[role]): seen[role].append(cur)
     assert s.final
     for role in seen: assert len(s.done_results.get(role, [])) == len(seen[role]) >= 1, (role, len(s.done_results.get(role, [])), len(seen[role]))      # no sortie lost when the next one starts in the same step
     assert s.view.metrics["with_beacons_s"] < 15.0                                                  # the first sortie (person reached 6.5 s after leaving the van) is counted

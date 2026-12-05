@@ -1,16 +1,24 @@
-# ROS 2 / colcon build products
-build/
-install/
-log/
 # Python
 __pycache__/
 *.pyc
 *.egg-info/
 .pytest_cache/
-# editors and backups
+
+# ROS 2 / colcon build products
+/simulation/build/
+/simulation/install/
+/simulation/log/
+
+# Models and reports that stay on the robot
+*.onnx
+*.pt
+logs_pi/
+rapport_final_pi.txt
+
+# Editors, OS, logs
 .vscode/
 .idea/
 *.bak
-# runtime files written by the system
-/tmp/
 *.log
+.DS_Store
+Thumbs.db

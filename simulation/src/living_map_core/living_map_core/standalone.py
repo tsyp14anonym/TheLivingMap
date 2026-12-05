@@ -67,7 +67,7 @@ def serve(port, routes):
 
 def main():
     ap = argparse.ArgumentParser(description="Living Map standalone demo (no ROS)")
-    ap.add_argument("--map", default=None, help="map file (JSON), default maps/complex.json"); ap.add_argument("--fault", default="none", choices=["none", "beacon_destroyed", "writer_lost"])
+    ap.add_argument("--map", default=None, help="map file (JSON), default maps/complex_1floor.json"); ap.add_argument("--fault", default="none", choices=["none", "beacon_destroyed", "writer_lost"])
     ap.add_argument("--uplink", default="immediate", choices=["immediate", "batched"], help="immediate = every beacon goes to the Command Post at once; batched = 120 s window"); ap.add_argument("--collect", type=float, default=1.0, help="seconds the Command Post collects related reports before issuing ONE order"); ap.add_argument("--speed", type=float, default=4.0); ap.add_argument("--no-auto-approve", action="store_true"); ap.add_argument("--sim-port", type=int, default=8081); ap.add_argument("--cp-port", type=int, default=8080)
     a = ap.parse_args(); R = Runner(a.fault, not a.no_auto_approve, a.speed, a.map, a.cp_port, a.uplink, a.collect)
     serve(a.sim_port, {"/": lambda: SIM_HTML, "/flow": lambda: FLOW_HTML, "/world": R.world, "/simstate": R.sim_state, "POST /control": R.control})

@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f1216">
+<title>The Living Map — Command Post</title>
+<style>
+  :root{--bg:#0f1216;--panel:#161b21;--line:#252c35;--text:#e6e9ee;--mute:#8b95a3;--accent:#4fb3a9;
+        --robot:#f2c14e;--warn:#e8765c;--exec:#e06c9f;--grid:#1d232b}
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  body{margin:0;background:var(--bg);color:var(--text);font:15px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding-bottom:30px}
+  header{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line);padding:10px 14px;display:flex;align-items:center;gap:10px}
+  header h1{font-size:16px;margin:0;font-weight:650;flex:1}
+  .pill{font-size:12px;padding:4px 9px;border-radius:12px;background:var(--panel);border:1px solid var(--line);color:var(--mute);white-space:nowrap}
+  .pill.ok{color:var(--accent);border-color:var(--accent)} .pill.bad{color:var(--warn);border-color:var(--warn)}
+  section{margin:12px 12px 0;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px}
+  h2{font-size:12px;color:var(--mute);margin:0 0 10px;font-weight:600}
+  #banner{display:none;margin:12px 12px 0;padding:12px 14px;border-radius:10px;background:var(--warn);color:#1a0d09;font-weight:650}
+  canvas{width:100%;height:auto;display:block;border-radius:8px;background:var(--bg);touch-action:manipulation}
+  .legend{display:flex;flex-wrap:wrap;gap:10px;font-size:11px;color:var(--mute);margin-top:8px}
+  .legend i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:4px;vertical-align:middle}
+  .alert{display:flex;gap:12px;align-items:flex-start;padding:10px 0;border-top:1px solid var(--line)}
+  .alert:first-child{border-top:0;padding-top:0}
+  .dot{flex:none;width:34px;height:34px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:700;color:#0b0e12}
+  .alert .b{flex:1;min-width:0}
+  .alert .t{font-weight:650}
+  .alert .s{font-size:12px;color:var(--mute);font-variant-numeric:tabular-nums}
+  button{font:inherit;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--text);padding:10px 12px;cursor:pointer}
+  button.send{border-color:var(--exec);color:var(--exec);font-size:13px;padding:8px 10px;white-space:nowrap}
+  button.stop{background:var(--warn);border-color:var(--warn);color:#1a0d09;font-weight:700}
+  button.on{border-color:var(--exec);color:var(--exec)}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .kv{background:var(--bg);border-radius:8px;padding:8px 10px}
+  .kv .k{font-size:11px;color:var(--mute)} .kv .v{font-size:17px;font-weight:600;font-variant-numeric:tabular-nums}
+  .kv.w{grid-column:span 2}
+  .row{display:flex;gap:8px;margin-top:10px} .row button{flex:1}
+  #orders div{font-size:12px;color:var(--mute);padding:4px 0;border-top:1px solid var(--line)}
+  #orders div:first-child{border-top:0}
+  .ok{color:var(--accent)!important} .fail{color:var(--warn)!important} .wait{color:var(--robot)!important}
+  .empty{color:var(--mute);font-size:13px}
+  #pinBox{display:none;position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:9;align-items:center;justify-content:center}
+  #pinBox .p{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:18px;width:min(320px,90vw)}
+  #pinBox input{width:100%;font:inherit;font-size:24px;letter-spacing:8px;text-align:center;padding:10px;margin:10px 0;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--text)}
+</style>
+</head>
+<body>
+<header>
+  <h1>Command Post</h1>
+  <span class="pill" id="pcPill">PC : …</span>
+  <span class="pill" id="loraPill">LoRa : …</span>
+</header>
+
+<div id="banner"></div>
+
+<section>
+  <h2>Alertes (de la plus récente à la plus ancienne)</h2>
+  <div id="alerts"><div class="empty">Aucune alerte pour l'instant.</div></div>
+</section>
+
+<section>
+  <h2>Carte du bâtiment · départ = entrée · 1 carreau = 50 cm</h2>
+  <canvas id="map" width="900" height="640"></canvas>
+  <div class="legend">
+    <span><i style="background:var(--accent)"></i>trajet Writer</span>
+    <span><i style="background:var(--robot)"></i>Writer</span>
+    <span><i style="background:var(--exec)"></i>Executor</span>
+    <span><i style="background:#ff5d5d"></i>feu</span>
+    <span><i style="background:#61d4ff"></i>humain</span>
+    <span><i style="background:#c678dd"></i>gaz</span>
+    <span><i style="background:#98c379"></i>animal</span>
+    <span><i style="background:#e5e5e5"></i>balise</span>
+  </div>
+  <div class="row"><button id="btnPick">Envoyer l'Executor : toucher la carte</button></div>
+</section>
+
+<section>
+  <h2>Executor</h2>
+  <div class="grid">
+    <div class="kv w"><div class="k">état</div><div class="v" id="exEtat">—</div></div>
+    <div class="kv"><div class="k">position x, y (cm)</div><div class="v" id="exPos">—</div></div>
+    <div class="kv"><div class="k">cible</div><div class="v" id="exTgt">—</div></div>
+  </div>
+  <div class="row">
+    <button id="btnHome">Retour à l'entrée</button>
+    <button class="stop" id="btnStop">STOP</button>
+  </div>
+  <div style="margin-top:10px" id="orders"></div>
+</section>
+
+<section>
+  <h2>Writer (exploration)</h2>
+  <div class="grid">
+    <div class="kv"><div class="k">état</div><div class="v" id="wEtat">—</div></div>
+    <div class="kv"><div class="k">distance parcourue</div><div class="v" id="wDist">—</div></div>
+    <div class="kv"><div class="k">position x, y (cm)</div><div class="v" id="wPos">—</div></div>
+    <div class="kv"><div class="k">gaz (0–1023)</div><div class="v" id="wGas">—</div></div>
+    <div class="kv w"><div class="k">position GPS estimée</div><div class="v" id="wGps" style="font-size:15px">—</div></div>
+  </div>
+</section>
+
+<div id="pinBox"><div class="p">
+  <b>Code PIN</b>
+  <div class="empty">Il est affiché sur la page du PC (Outside Network Area).</div>
+  <input id="pinIn" inputmode="numeric" maxlength="4" autocomplete="off">
+  <div class="row"><button id="pinCancel">Annuler</button><button id="pinOk" class="send">Valider</button></div>
+</div></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const TYPES = {
+  fire:   {lab: 'Feu',    col: '#ff5d5d', alert: true},
+  human:  {lab: 'Humain', col: '#61d4ff', alert: true},
+  gas:    {lab: 'Gaz',    col: '#c678dd', alert: true},
+  animal: {lab: 'Animal', col: '#98c379', alert: true},
+  beacon: {lab: 'Balise', col: '#e5e5e5', alert: false},
+  door:   {lab: 'Porte',  col: '#7aa2f7', alert: false},
+};
+const ETATS = {ARRET: "à l'arrêt", ROUTE: 'en route', ARRIVE: 'arrivé', BLOQUE: 'BLOQUÉ', SUIT: 'suit le Writer', ATTEND: 'attend'};
+const ARENA = {w: 720, h: 480};
+let S = null, seen = new Set(), firstLoad = true, pickMode = false;
+let pin = ''; try { pin = localStorage.getItem('lm_pin') || ''; } catch (e) {}
+
+// ---------------- lecture de l'état (toutes les secondes) ----------------
+async function poll() {
+  try {
+    const r = await fetch('/api/state', {cache: 'no-store'});
+    S = await r.json();
+    render();
+  } catch (e) {
+    setPill('pcPill', 'PC : injoignable', 'bad');
+    setPill('loraPill', 'LoRa : ?', '');
+  }
+}
+setInterval(poll, 1000); poll();
+
+function setPill(id, txt, cls) { $(id).textContent = txt; $(id).className = 'pill ' + cls; }
+
+function render() {
+  const d = S.data;
+  const pcOk = S.pc_age !== null && S.pc_age < 4;
+  setPill('pcPill', pcOk ? 'PC : en ligne' : (S.pc_age === null ? 'PC : page non ouverte' : 'PC : silencieux'), pcOk ? 'ok' : 'bad');
+  if (!d) { setPill('loraPill', 'LoRa : —', ''); drawMap(); return; }
+  const l = d.lora;
+  if (!l.connected) setPill('loraPill', 'LoRa : non connecté', 'bad');
+  else if (l.age !== null && l.age < 3) setPill('loraPill', l.demo ? 'LoRa : démo' : 'LoRa : en direct', 'ok');
+  else setPill('loraPill', 'LoRa : pas de données', 'bad');
+
+  // alertes
+  const al = d.events.filter(e => TYPES[e.type] && TYPES[e.type].alert).reverse();
+  const box = $('alerts');
+  if (!al.length) box.innerHTML = '<div class="empty">Aucune alerte pour l\'instant.</div>';
+  else {
+    box.innerHTML = '';
+    for (const e of al) {
+      const ty = TYPES[e.type];
+      const el = document.createElement('div'); el.className = 'alert';
+      el.innerHTML = '<div class="dot"></div><div class="b"><div class="t"></div><div class="s"></div><div class="s"></div></div><button class="send">Envoyer l\'Executor</button>';
+      el.querySelector('.dot').style.background = ty.col;
+      el.querySelector('.dot').textContent = e.n || '';
+      el.querySelector('.t').textContent = ty.lab + ' détecté' + (e.n ? ' · balise ' + e.n : '');
+      const s = el.querySelectorAll('.s');
+      s[0].textContent = new Date(e.t).toLocaleTimeString() + ' · x ' + e.x + ', y ' + e.y + ' cm';
+      s[1].textContent = 'GPS ' + e.lat.toFixed(6) + ', ' + e.lon.toFixed(6);
+      el.querySelector('button').onclick = () => order('GOTO,' + e.x + ',' + e.y, 'Aller vers ' + ty.lab + (e.n ? ' #' + e.n : ''));
+      box.appendChild(el);
+    }
+  }
+  // nouvelle alerte -> bandeau + vibration
+  for (const e of al) {
+    const key = e.type + e.t + e.x + e.y;
+    if (!seen.has(key)) {
+      seen.add(key);
+      if (!firstLoad) banner(TYPES[e.type].lab + ' détecté en x ' + e.x + ', y ' + e.y + ' cm');
+    }
+  }
+  firstLoad = false;
+
+  // Writer
+  const w = d.writer;
+  $('wEtat').textContent = w ? w.etat : '—';
+  $('wPos').textContent = w ? w.x + ', ' + w.y : '—';
+  $('wGas').textContent = w && w.gas !== null && w.gas !== undefined ? w.gas : '—';
+  $('wGps').textContent = w ? w.lat.toFixed(6) + ', ' + w.lon.toFixed(6) : '—';
+  $('wDist').textContent = d.dist + ' cm';
+
+  // Executor
+  const x = d.exec;
+  $('exEtat').textContent = x ? (ETATS[x.etat] || x.etat) + (x.age > 5 ? ' (il y a ' + Math.round(x.age) + ' s)' : '') : 'pas encore de nouvelles';
+  $('exEtat').style.color = x && x.etat === 'BLOQUE' ? 'var(--warn)' : '';
+  $('exPos').textContent = x ? x.x + ', ' + x.y : '—';
+  $('exTgt').textContent = x && x.tx !== null ? x.tx + ', ' + x.ty : '—';
+
+  // ordres
+  const o = $('orders'); o.innerHTML = '';
+  for (const it of S.orders.slice().reverse()) {
+    const el = document.createElement('div');
+    el.innerHTML = '<b></b> — <span></span>';
+    el.querySelector('b').textContent = new Date(it.t * 1000).toLocaleTimeString() + ' · ' + it.label;
+    const sp = el.querySelector('span');
+    sp.textContent = it.status === 'new' ? 'en attente du PC' : it.status;
+    sp.className = it.status === 'new' ? 'wait' : it.cls;
+    o.appendChild(el);
+  }
+  drawMap();
+}
+
+let bannerTimer = null;
+function banner(txt) {
+  $('banner').textContent = '⚠ ' + txt; $('banner').style.display = 'block';
+  if (navigator.vibrate) try { navigator.vibrate([200, 100, 200]); } catch (e) {}
+  clearTimeout(bannerTimer); bannerTimer = setTimeout(() => $('banner').style.display = 'none', 8000);
+}
+$('banner').onclick = () => $('banner').style.display = 'none';
+
+// ---------------- ordres ----------------
+let pendingOrder = null;
+async function order(cmd, label) {
+  if (!pin) { pendingOrder = {cmd, label}; askPin(); return; }
+  try {
+    const r = await fetch('/api/order', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-PIN': pin},
+                                         body: JSON.stringify({cmd, label})});
+    if (r.status === 403) { pin = ''; pendingOrder = {cmd, label}; askPin('Code incorrect, réessaie.'); return; }
+    if (!r.ok) { banner('Ordre refusé par le PC'); return; }
+    poll();
+  } catch (e) { banner('PC injoignable : ordre non envoyé'); }
+}
+function askPin(msg) {
+  $('pinBox').style.display = 'flex'; $('pinIn').value = ''; $('pinIn').focus();
+  if (msg) $('pinIn').placeholder = msg;
+}
+$('pinOk').onclick = () => {
+  pin = $('pinIn').value.trim();
+  try { localStorage.setItem('lm_pin', pin); } catch (e) {}
+  $('pinBox').style.display = 'none';
+  if (pendingOrder) { const p = pendingOrder; pendingOrder = null; order(p.cmd, p.label); }
+};
+$('pinCancel').onclick = () => { $('pinBox').style.display = 'none'; pendingOrder = null; };
+$('btnHome').onclick = () => order('HOME', "Retour à l'entrée");
+$('btnStop').onclick = () => order('STOP', 'STOP');
+$('btnPick').onclick = () => {
+  pickMode = !pickMode;
+  $('btnPick').classList.toggle('on', pickMode);
+  $('btnPick').textContent = pickMode ? 'Touche l\'endroit sur la carte… (annuler)' : 'Envoyer l\'Executor : toucher la carte';
+};
+
+// ---------------- carte ----------------
+const cv = $('map'), ctx = cv.getContext('2d');
+let V = null;
+function view(d) {
+  let minX = -20, maxX = ARENA.w + 20, minY = -ARENA.h / 2 - 20, maxY = ARENA.h / 2 + 20;
+  const pts = [];
+  if (d) { d.path.forEach(p => pts.push(p)); d.events.forEach(e => pts.push([e.x, e.y]));
+           if (d.exec) pts.push([d.exec.x, d.exec.y]); }
+  for (const [x, y] of pts) { minX = Math.min(minX, x - 40); maxX = Math.max(maxX, x + 40); minY = Math.min(minY, y - 40); maxY = Math.max(maxY, y + 40); }
+  const s = Math.min(cv.width / (maxX - minX), cv.height / (maxY - minY));
+  const ox = (cv.width - (maxX - minX) * s) / 2, oy = (cv.height - (maxY - minY) * s) / 2;
+  return {s, ox, oy, minX, maxX, minY, maxY, X: x => ox + (x - minX) * s, Y: y => cv.height - oy - (y - minY) * s};
+}
+function L(a, b, c, e) { ctx.beginPath(); ctx.moveTo(a, b); ctx.lineTo(c, e); ctx.stroke(); }
+function C(x, y, r, col) { ctx.fillStyle = col; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill(); }
+function arrow(X, Y, cap, r, col) {
+  ctx.save(); ctx.translate(X, Y); ctx.rotate(-cap * Math.PI / 180); ctx.fillStyle = col;
+  ctx.beginPath(); ctx.moveTo(r * 1.4, 0); ctx.lineTo(-r, r * .8); ctx.lineTo(-r * .5, 0); ctx.lineTo(-r, -r * .8); ctx.closePath(); ctx.fill();
+  ctx.restore();
+}
+function drawMap() {
+  const d = S && S.data; const v = view(d); V = v;
+  ctx.clearRect(0, 0, cv.width, cv.height);
+  ctx.strokeStyle = '#1d232b'; ctx.lineWidth = 1;
+  for (let x = Math.ceil(v.minX / 50) * 50; x <= v.maxX; x += 50) L(v.X(x), 0, v.X(x), cv.height);
+  for (let y = Math.ceil(v.minY / 50) * 50; y <= v.maxY; y += 50) L(0, v.Y(y), cv.width, v.Y(y));
+  ctx.setLineDash([8, 6]); ctx.strokeStyle = '#8b95a3';
+  ctx.strokeRect(v.X(0), v.Y(ARENA.h / 2), ARENA.w * v.s, ARENA.h * v.s); ctx.setLineDash([]);
+  C(v.X(0), v.Y(0), 6, '#e6e9ee'); ctx.fillStyle = '#e6e9ee'; ctx.font = '22px system-ui'; ctx.fillText('entrée', v.X(0) + 10, v.Y(0) - 10);
+  if (!d) return;
+  if (d.path.length > 1) {
+    ctx.strokeStyle = '#4fb3a9'; ctx.lineWidth = 3; ctx.lineJoin = 'round'; ctx.beginPath();
+    d.path.forEach(([x, y], i) => i ? ctx.lineTo(v.X(x), v.Y(y)) : ctx.moveTo(v.X(x), v.Y(y))); ctx.stroke();
+  }
+  if (d.execTrail && d.execTrail.length > 1) {
+    ctx.strokeStyle = '#e06c9f'; ctx.lineWidth = 3; ctx.beginPath();
+    d.execTrail.forEach(([x, y], i) => i ? ctx.lineTo(v.X(x), v.Y(y)) : ctx.moveTo(v.X(x), v.Y(y))); ctx.stroke();
+  }
+  for (const e of d.events) {
+    const ty = TYPES[e.type]; if (!ty) continue;
+    if (e.type === 'door') { C(v.X(e.x), v.Y(e.y), 7, ty.col); continue; }
+    C(v.X(e.x), v.Y(e.y), 14, ty.col);
+    if (e.n) { ctx.fillStyle = '#0b0e12'; ctx.font = 'bold 16px system-ui'; ctx.textAlign = 'center';
+               ctx.fillText(e.n, v.X(e.x), v.Y(e.y) + 6); ctx.textAlign = 'left'; }
+  }
+  const r = Math.max(12, 20 * v.s);
+  if (d.writer) arrow(v.X(d.writer.x), v.Y(d.writer.y), d.writer.cap, r, '#f2c14e');
+  const x = d.exec;
+  if (x) {
+    if (x.tx !== null) {
+      ctx.strokeStyle = '#e06c9f'; ctx.lineWidth = 2; ctx.setLineDash([6, 6]);
+      L(v.X(x.x), v.Y(x.y), v.X(x.tx), v.Y(x.ty)); ctx.setLineDash([]);
+    }
+    arrow(v.X(x.x), v.Y(x.y), x.cap, r, '#e06c9f');
+  }
+}
+cv.addEventListener('click', ev => {
+  if (!pickMode || !V) return;
+  const b = cv.getBoundingClientRect();
+  const cx = (ev.clientX - b.left) * cv.width / b.width, cy = (ev.clientY - b.top) * cv.height / b.height;
+  const x = Math.round((cx - V.ox) / V.s + V.minX), y = Math.round((cv.height - V.oy - cy) / V.s + V.minY);
+  $('btnPick').onclick();
+  if (confirm('Envoyer l\'Executor en (' + x + ', ' + y + ') cm ?')) order('GOTO,' + x + ',' + y, 'Aller à (' + x + ', ' + y + ')');
+});
+drawMap();
+</script>
+</body>
+</html>

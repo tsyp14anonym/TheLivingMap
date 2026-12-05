@@ -25,7 +25,8 @@ def default_map_path():
 
 class World:
     def __init__(self, path=None):
-        d = json.load(open(path or default_map_path()))
+        with open(path or default_map_path(), encoding="utf-8") as map_file:
+            d = json.load(map_file)
         self.name, self.cell, (self.x0, self.y0) = d["name"], d["cell"], d["origin"]
         self.van = tuple(d["van"]); self.van_size = tuple(d.get("van_size", (2.6, 1.3, 1.4)))      # length, width, height in metres (a small gateway vehicle)
         self.writer_start = tuple(d.get("writer_start", (-3.0, -1.2)))      # the Writer starts at the van, OUTSIDE the building, and drives to the door by GPS

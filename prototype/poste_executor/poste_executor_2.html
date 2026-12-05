@@ -1,0 +1,450 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Executor - poste de commande</title>
+<style>
+  :root{--bg:#0f1318;--card:#171d25;--line:#2a3340;--txt:#e6edf3;--dim:#8b98a8;--ok:#3fb950;--bad:#f85149;--acc:#58a6ff;--warn:#d29922}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--txt);font:14px/1.4 system-ui,Segoe UI,Arial,sans-serif}
+  header{display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:10px 16px;border-bottom:1px solid var(--line);background:var(--card)}
+  header h1{font-size:16px;margin:0;margin-right:auto}
+  select,input,button{font:inherit;color:var(--txt);background:#0d1117;border:1px solid var(--line);border-radius:6px;padding:7px 10px}
+  button{cursor:pointer}
+  button:hover{border-color:var(--acc)}
+  button.primary{background:#1f6feb;border-color:#1f6feb}
+  .dot{width:10px;height:10px;border-radius:50%;background:var(--bad);display:inline-block;margin-right:6px}
+  .dot.on{background:var(--ok)}
+  .dot.warn{background:var(--warn)}
+  .dot.off{background:#555}
+  .pill{display:inline-flex;align-items:center;gap:2px;padding:4px 12px;border:1px solid var(--line);border-radius:999px;font-size:12px;background:#0d1117}
+  main{display:grid;grid-template-columns:minmax(320px,580px) 1fr;gap:14px;padding:14px;max-width:1200px;margin:auto}
+  @media(max-width:860px){main{grid-template-columns:1fr}}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px}
+  .card h2{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--dim);margin:0 0 10px}
+  canvas{width:100%;aspect-ratio:1;background:#0b0f14;border-radius:8px;display:block;cursor:crosshair}
+  .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:6px 0}
+  .grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+  .grid3 button{padding:14px 0;font-size:20px}
+  #stop{background:#8b1d1d;border-color:#f85149;font-size:18px;font-weight:700;padding:14px;width:100%}
+  .stat{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;text-align:center}
+  .stat div{background:#0d1117;border:1px solid var(--line);border-radius:8px;padding:8px 4px}
+  .stat b{display:block;font-size:18px}
+  .stat span{color:var(--dim);font-size:11px;text-transform:uppercase}
+  #log{height:200px;overflow:auto;background:#0b0f14;border-radius:8px;padding:8px;font:12px/1.5 ui-monospace,Consolas,monospace;white-space:pre-wrap}
+  .tx{color:var(--acc)}.rx{color:#c9d1d9}.err{color:var(--bad)}.ok{color:var(--ok)}.dim{color:var(--dim)}
+  input[type=number]{width:84px}
+  input[type=text]{flex:1;min-width:120px}
+  label{color:var(--dim)}
+  small{color:var(--dim)}
+</style>
+</head>
+<body>
+<header>
+  <h1>🤖 Executor – poste de commande</h1>
+  <span class="pill"><span id="dot" class="dot"></span><span id="connTxt">USB : non connecté</span></span>
+  <span class="pill"><span id="dRadio" class="dot off"></span><span id="tRadio">radio PC : –</span></span>
+  <span class="pill"><span id="dRobot" class="dot off"></span><span id="tRobot">robot : –</span></span>
+  <select id="mode" title="Comment le PC parle au robot">
+    <option value="lora">Seeeduino du PC (radio LoRa)</option>
+    <option value="usb">Mega en USB direct (banc d'essai)</option>
+  </select>
+  <button id="btnConn" class="primary">Connecter</button>
+</header>
+
+<main>
+  <section class="card">
+    <h2>Carte (clic = cible · Maj+clic = point de parcours)</h2>
+    <canvas id="map" width="560" height="560"></canvas>
+    <div class="row">
+      <label>Demi-largeur</label>
+      <select id="zoom"><option value="100">1 m</option><option value="200" selected>2 m</option><option value="500">5 m</option><option value="1000">10 m</option></select>
+      <button id="btnClearTrail">Effacer la trace</button>
+      <button id="btnClearWp">Vider le parcours</button>
+    </div>
+  </section>
+
+  <section style="display:grid;gap:14px;align-content:start">
+    <div class="card">
+      <h2>État du robot</h2>
+      <div class="stat">
+        <div><b id="sEtat">–</b><span>état</span></div>
+        <div><b id="sX">–</b><span>x (cm)</span></div>
+        <div><b id="sY">–</b><span>y (cm)</span></div>
+        <div><b id="sCap">–</b><span>cap (°)</span></div>
+      </div>
+      <div class="row"><small id="sAge">aucun statut reçu</small><small id="sRssi"></small></div>
+      <div class="row"><button id="bPing">Tester la liaison radio</button><small id="pingRes"></small></div>
+    </div>
+
+    <div class="card">
+      <h2>Déplacement pas à pas (flèches du clavier · Espace = STOP)</h2>
+      <div class="row">
+        <label>Pas</label><input id="step" type="range" min="5" max="100" step="5" value="20"><b id="stepV">20 cm</b>
+        <label style="margin-left:12px">Rotation</label>
+        <select id="ang"><option>10</option><option selected>15</option><option>30</option><option>45</option><option>90</option></select><small>°</small>
+      </div>
+      <div class="grid3">
+        <button id="bL" title="Tourner à gauche">⟲</button>
+        <button id="bF" title="Avancer">▲</button>
+        <button id="bR" title="Tourner à droite">⟳</button>
+        <span></span>
+        <button id="bB" title="Reculer">▼</button>
+        <span></span>
+      </div>
+      <div class="row" style="margin-top:10px"><button id="stop">■ STOP</button></div>
+    </div>
+
+    <div class="card">
+      <h2>Aller à un point (cm, repère du robot : départ = 0,0)</h2>
+      <div class="row">
+        <label>x</label><input id="gx" type="number" value="100">
+        <label>y</label><input id="gy" type="number" value="0">
+        <button id="bGo" class="primary">Aller</button>
+        <button id="bHome">Retour 0,0</button>
+        <button id="bZero" title="Dit au robot que sa position actuelle est 0,0 cap 0">Position = 0,0</button>
+      </div>
+      <div class="row">
+        <small id="wpList">Parcours : vide</small>
+        <button id="bDraw" title="Maintiens le bouton de la souris et dessine le chemin sur la carte">✏️ Dessiner un chemin</button>
+        <button id="bRun" class="primary">Lancer le parcours</button>
+      </div>
+      <div class="row">
+        <label>Vitesse (PWM)</label><input id="spd" type="range" min="110" max="230" step="10" value="150"><b id="spdV">150</b>
+        <button id="bSpd">Appliquer</button>
+      </div>
+    </div>
+
+    <div class="card" id="usbTools" style="display:none">
+      <h2>Outils USB (essais sur table)</h2>
+      <div class="row">
+        <button data-raw="E">Encodeurs (E)</button>
+        <button data-raw="N">Flux encodeurs (N)</button>
+        <button data-raw="R">Compteurs à 0 (R)</button>
+        <button data-raw="P">Position (P)</button>
+        <button data-raw="?">Aide (?)</button>
+      </div>
+      <small>Calibrage : tape par ex. <code>K,1000,200</code> (impulsions par mètre, largeur des roues en mm) dans la console.</small>
+    </div>
+
+    <div class="card">
+      <h2>Journal</h2>
+      <div id="log"></div>
+      <div class="row">
+        <input id="raw" type="text" placeholder="Console : commande brute (ex. E, N, K,1000,200, #C,1,STOP)">
+        <button id="bRaw">Envoyer</button>
+      </div>
+    </div>
+  </section>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+let port = null, writer = null, reader = null, keepReading = false, buf = '';
+let cmdId = Math.floor(Math.random() * 9000) + 100;      // identifiants uniques : le robot ignore un ordre deja execute
+const pending = {};
+let pose = { x: 0, y: 0, cap: 0, etat: '–', n: 0, tx: 0, ty: 0, rssi: null, t: 0 };
+let trail = [], wps = [], target = null;
+const radio = { state: 'unk', lastHb: 0, lastFail: 0, tx: 0, fail: 0, rx: 0 };
+
+// ---------------- Journal ----------------
+function log(msg, cls) {
+  const el = $('log'), d = document.createElement('div');
+  d.className = cls || 'rx';
+  d.textContent = new Date().toLocaleTimeString() + '  ' + msg;
+  el.appendChild(d);
+  while (el.children.length > 400) el.removeChild(el.firstChild);
+  el.scrollTop = el.scrollHeight;
+}
+
+// ---------------- Liaison serie ----------------
+function setConn(on) {
+  $('dot').className = 'dot' + (on ? ' on' : '');
+  $('connTxt').textContent = on ? 'USB : connecté' : 'USB : non connecté';
+  $('btnConn').textContent = on ? 'Déconnecter' : 'Connecter';
+}
+async function connect() {
+  if (!('serial' in navigator)) { log("Web Serial indisponible : ouvre cette page avec Chrome ou Edge (adresse http://localhost ou fichier local).", 'err'); return; }
+  try {
+    port = await navigator.serial.requestPort();
+    await port.open({ baudRate: 115200 });
+  } catch (e) { log('Connexion impossible : ' + e.message, 'err'); port = null; return; }
+  writer = port.writable.getWriter();
+  keepReading = true; setConn(true);
+  log('Connecté (' + ($('mode').value === 'lora' ? 'Seeeduino PC' : 'Mega USB') + ')', 'ok');
+  readLoop();
+}
+async function disconnect() {
+  keepReading = false;
+  for (const id in pending) { clearInterval(pending[id].timer); delete pending[id]; }
+  qBusy = false; cmdQueue.length = 0;
+  try { if (reader) await reader.cancel(); } catch (e) {}
+  try { if (writer) { writer.releaseLock(); } } catch (e) {}
+  try { if (port) await port.close(); } catch (e) {}
+  port = writer = reader = null; setConn(false); log('Déconnecté', 'dim');
+}
+async function readLoop() {
+  const dec = new TextDecoder();
+  while (port && port.readable && keepReading) {
+    reader = port.readable.getReader();
+    try {
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buf += dec.decode(value, { stream: true });
+        let i;
+        while ((i = buf.indexOf('\n')) >= 0) { const l = buf.slice(0, i).trim(); buf = buf.slice(i + 1); if (l) onLine(l); }
+      }
+    } catch (e) { log('Lecture : ' + e.message, 'err'); }
+    finally { reader.releaseLock(); }
+  }
+  if (port) { log('Liaison perdue', 'err'); setConn(false); }
+}
+async function sendRaw(line) {
+  if (!writer) { log('Pas connecté', 'err'); return false; }
+  try { await writer.write(new TextEncoder().encode(line + '\n')); return true; }
+  catch (e) { log('Envoi : ' + e.message, 'err'); return false; }
+}
+
+// ---------------- Ordres ----------------
+let seqId = 0;                                   // un STOP annule le parcours en cours d'envoi
+// File d'attente : les ordres partent UN PAR UN (le suivant attend l'accuse du precedent).
+// STOP est prioritaire : il vide la file et part tout de suite.
+const cmdQueue = []; let qBusy = false;
+function sendAndWait(cmd, maxTries) {
+  return new Promise(res => {
+    if (!writer) { log('Connecte-toi d\'abord', 'err'); res(false); return; }
+    const job = { cmd, maxTries, res };
+    if (cmd === 'STOP') { while (cmdQueue.length) cmdQueue.shift().res(false); transmitJob(job); return; }
+    cmdQueue.push(job); pumpQueue();
+  });
+}
+function pumpQueue() {
+  if (qBusy || !cmdQueue.length) return;
+  qBusy = true;
+  transmitJob(cmdQueue.shift(), () => { qBusy = false; pumpQueue(); });
+}
+function transmitJob(j, done) {
+  const id = ++cmdId, line = '#C,' + id + ',' + j.cmd;
+  sendRaw(line); log('→ ' + line, 'tx');
+  if ($('mode').value !== 'lora') { setTimeout(() => { j.res(true); if (done) done(); }, 150); return; }
+  // radio : on repete (toutes les 0,8 s) jusqu'a l'accuse de reception #A,id
+  pending[id] = { line, n: 1, max: j.maxTries || 8, res: ok => { j.res(ok); if (done) done(); }, timer: setInterval(() => retry(id), 800) };
+}
+function sendCmd(cmd, maxTries) { return sendAndWait(cmd, maxTries); }
+function retry(id) {
+  const p = pending[id]; if (!p) return;
+  if (p.n >= p.max) { clearInterval(p.timer); delete pending[id]; log('⚠ pas d\'accusé de réception : ' + p.line, 'err'); p.res(false); return; }
+  p.n++; sendRaw(p.line); log('↻ ' + p.line + ' (essai ' + p.n + ')', 'tx');
+}
+
+// ---------------- Reception ----------------
+function onLine(l) {
+  if (l.startsWith('#S,') || /^S,[A-Z]+,/.test(l)) { parseStatus(l); return; }
+  if (l.startsWith('#A,')) {
+    const mr = l.match(/,R(-?\d+)$/); if (mr) { pose.rssi = +mr[1]; showPose(); }
+    const id = parseInt(l.split(',')[1], 10), p = pending[id];
+    if (p) { clearInterval(p.timer); delete pending[id]; log('✓ accusé reçu (ordre ' + id + ')', 'ok'); p.res(true); }
+    return;
+  }
+  if (l.startsWith('$T') || l.startsWith('$B') || l.startsWith('$E')) { log('Writer : ' + l, 'dim'); return; }
+  if (l.startsWith('// HB ')) {                                  // signe de vie de la carte radio du PC
+    const m = l.match(/tx=(\d+) fail=(\d+) rx=(\d+)/);
+    if (m) { radio.lastHb = Date.now(); radio.tx = +m[1]; radio.fail = +m[2]; radio.rx = +m[3]; }
+    return;
+  }
+  if (l.startsWith('// LORA OK')) { radio.state = 'ok'; log(l, 'ok'); return; }
+  if (l.startsWith('// LORA ABSENT')) { radio.state = 'bad'; log(l, 'err'); return; }
+  if (l.startsWith('// no TX DONE')) { radio.lastFail = Date.now(); log(l, 'err'); return; }
+  if (l.startsWith('//') || l.startsWith('# ')) { log(l, 'dim'); return; }
+  log('← ' + l, l.startsWith('ERR') ? 'err' : 'rx');
+}
+const ETAT_USB = { IDLE: 'ARRET', GO: 'ROUTE', TURN: 'ROUTE', DONE: 'ARRIVE', BLOCKED: 'BLOQUE' };
+function parseStatus(l) {
+  let rssi = null; const m = l.match(/,R(-?\d+)$/);
+  if (m) { rssi = parseInt(m[1], 10); l = l.slice(0, m.index); }
+  const f = l.split(',');
+  if (f[0] === '#S') {            // #S,etat,x,y,cap,n,tx,ty
+    pose.etat = f[1]; pose.x = +f[2]; pose.y = +f[3]; pose.cap = +f[4]; pose.n = +f[5] || 0; pose.tx = +f[6] || 0; pose.ty = +f[7] || 0;
+  } else {                         // S,etat,x,y,cap,i,n  (USB direct)
+    pose.etat = ETAT_USB[f[1]] || f[1]; pose.x = +f[2]; pose.y = +f[3]; pose.cap = +f[4];
+    pose.n = Math.max(0, (+f[6] || 0) - (+f[5] || 0)); pose.tx = pose.ty = 0;
+  }
+  if (rssi !== null) pose.rssi = rssi;
+  pose.t = Date.now();
+  const last = trail[trail.length - 1];
+  if (!last || Math.hypot(last.x - pose.x, last.y - pose.y) > 2) trail.push({ x: pose.x, y: pose.y });
+  if (trail.length > 2000) trail.shift();
+  showPose(); draw();
+}
+function showPose() {
+  $('sEtat').textContent = pose.etat; $('sX').textContent = Math.round(pose.x);
+  $('sY').textContent = Math.round(pose.y); $('sCap').textContent = Math.round(pose.cap);
+  $('sRssi').textContent = pose.rssi !== null ? ' · signal ' + pose.rssi + ' dBm' : '';
+}
+setInterval(() => {
+  if (!pose.t) return;
+  const s = Math.round((Date.now() - pose.t) / 1000);
+  $('sAge').textContent = 'dernier statut il y a ' + s + ' s';
+  $('sAge').style.color = s > 6 ? 'var(--bad)' : '';
+}, 1000);
+
+// ---------------- Carte ----------------
+const cv = $('map'), cx = cv.getContext('2d');
+function scale() { return (cv.width / 2) / +$('zoom').value; }      // px par cm
+function toPx(x, y) { const s = scale(); return [cv.width / 2 + x * s, cv.height / 2 - y * s]; }
+function draw() {
+  const W = cv.width, H = cv.height, s = scale(), half = +$('zoom').value;
+  cx.clearRect(0, 0, W, H);
+  const stepCm = half <= 100 ? 25 : half <= 200 ? 50 : half <= 500 ? 100 : 200;
+  cx.lineWidth = 1; cx.font = '11px sans-serif'; cx.fillStyle = '#5b6775';
+  for (let v = -half; v <= half; v += stepCm) {
+    cx.strokeStyle = v === 0 ? '#3b4756' : '#1a222c';
+    const [px] = toPx(v, 0), [, py] = toPx(0, v);
+    cx.beginPath(); cx.moveTo(px, 0); cx.lineTo(px, H); cx.stroke();
+    cx.beginPath(); cx.moveTo(0, py); cx.lineTo(W, py); cx.stroke();
+    if (v) { cx.fillText(v, px + 2, H / 2 - 3); cx.fillText(v, W / 2 + 3, py - 2); }
+  }
+  // trace
+  if (trail.length > 1) {
+    cx.strokeStyle = '#3fb95088'; cx.lineWidth = 2; cx.beginPath();
+    trail.forEach((p, i) => { const [a, b] = toPx(p.x, p.y); i ? cx.lineTo(a, b) : cx.moveTo(a, b); });
+    cx.stroke();
+  }
+  // parcours prepare
+  if (wps.length) {
+    cx.strokeStyle = '#d29922'; cx.fillStyle = '#d29922'; cx.lineWidth = 1.5; cx.setLineDash([6, 4]); cx.beginPath();
+    const [sx, sy] = toPx(pose.x, pose.y); cx.moveTo(sx, sy);
+    wps.forEach(p => { const [a, b] = toPx(p.x, p.y); cx.lineTo(a, b); }); cx.stroke(); cx.setLineDash([]);
+    wps.forEach((p, i) => { const [a, b] = toPx(p.x, p.y); cx.beginPath(); cx.arc(a, b, 5, 0, 7); cx.fill(); cx.fillStyle = '#000'; cx.fillText(i + 1, a - 3, b + 4); cx.fillStyle = '#d29922'; });
+  }
+  // cible
+  const tg = target || (pose.n > 0 ? { x: pose.tx, y: pose.ty } : null);
+  if (tg) { const [a, b] = toPx(tg.x, tg.y); cx.strokeStyle = '#58a6ff'; cx.lineWidth = 2; cx.beginPath(); cx.arc(a, b, 9, 0, 7); cx.moveTo(a - 14, b); cx.lineTo(a + 14, b); cx.moveTo(a, b - 14); cx.lineTo(a, b + 14); cx.stroke(); }
+  // robot
+  const [rx, ry] = toPx(pose.x, pose.y), a = -pose.cap * Math.PI / 180;
+  cx.save(); cx.translate(rx, ry); cx.rotate(a);
+  cx.fillStyle = '#3fb950'; cx.beginPath(); cx.moveTo(16, 0); cx.lineTo(-11, 10); cx.lineTo(-7, 0); cx.lineTo(-11, -10); cx.closePath(); cx.fill();
+  cx.restore();
+}
+cv.addEventListener('click', e => {
+  if (suppressClick) { suppressClick = false; return; }
+  const r = cv.getBoundingClientRect(), k = cv.width / r.width, s = scale();
+  const x = Math.round(((e.clientX - r.left) * k - cv.width / 2) / s), y = Math.round(-((e.clientY - r.top) * k - cv.height / 2) / s);
+  if (e.shiftKey) { wps.push({ x, y }); showWps(); }
+  else { target = { x, y }; $('gx').value = x; $('gy').value = y; }
+  draw();
+});
+// ---- dessin libre : maintiens le bouton de la souris et trace le chemin ----
+let drawMode = false, stroke = null, suppressClick = false;
+function cmXY(e) {
+  const r = cv.getBoundingClientRect(), k = cv.width / r.width, s = scale();
+  return { x: Math.round(((e.clientX - r.left) * k - cv.width / 2) / s), y: Math.round(-((e.clientY - r.top) * k - cv.height / 2) / s) };
+}
+function rdp(pts, tol) {                       // Ramer-Douglas-Peucker : garde les points qui comptent
+  if (pts.length < 3) return pts;
+  const a = pts[0], b = pts[pts.length - 1], dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy) || 1;
+  let imax = 0, dmax = 0;
+  for (let i = 1; i < pts.length - 1; i++) {
+    const d = Math.abs(dy * pts[i].x - dx * pts[i].y + b.x * a.y - b.y * a.x) / len;
+    if (d > dmax) { dmax = d; imax = i; }
+  }
+  if (dmax <= tol) return [a, b];
+  return rdp(pts.slice(0, imax + 1), tol).slice(0, -1).concat(rdp(pts.slice(imax), tol));
+}
+function simplify(pts, maxN) { let tol = 4, r = rdp(pts, tol); while (r.length > maxN && tol < 400) { tol *= 1.3; r = rdp(pts, tol); } return r; }
+cv.addEventListener('pointerdown', e => { if (!drawMode) return; cv.setPointerCapture(e.pointerId); stroke = [cmXY(e)]; suppressClick = true; wps = stroke.slice(); });
+cv.addEventListener('pointermove', e => {
+  if (!drawMode || !stroke) return;
+  const p = cmXY(e), l = stroke[stroke.length - 1];
+  if (Math.hypot(p.x - l.x, p.y - l.y) >= 6) { stroke.push(p); wps = stroke.slice(); draw(); }
+});
+cv.addEventListener('pointerup', () => {
+  if (!drawMode || !stroke) return;
+  wps = simplify(stroke, 20); stroke = null;
+  log('Chemin dessiné : ' + wps.length + ' points. Vérifie-le sur la carte puis « Lancer le parcours ».', 'ok');
+  showWps(); draw();
+});
+$('bDraw').onclick = () => {
+  drawMode = !drawMode;
+  $('bDraw').textContent = drawMode ? '✏️ Dessin ACTIVÉ (clique pour quitter)' : '✏️ Dessiner un chemin';
+  $('bDraw').style.borderColor = drawMode ? 'var(--warn)' : '';
+  cv.style.cursor = drawMode ? 'copy' : 'crosshair';
+};
+
+function showWps() { $('wpList').textContent = wps.length ? 'Parcours : ' + wps.map(p => '(' + p.x + ',' + p.y + ')').join(' → ') : 'Parcours : vide'; }
+
+// ---------------- Boutons ----------------
+const step = () => +$('step').value, ang = () => +$('ang').value;
+$('btnConn').onclick = () => port ? disconnect() : connect();
+$('mode').onchange = () => { $('usbTools').style.display = $('mode').value === 'usb' ? '' : 'none'; };
+$('step').oninput = () => $('stepV').textContent = step() + ' cm';
+$('spd').oninput = () => $('spdV').textContent = $('spd').value;
+$('bF').onclick = () => sendCmd('FWD,' + step());
+$('bB').onclick = () => sendCmd('FWD,-' + step());
+$('bL').onclick = () => sendCmd('TURN,' + ang());
+$('bR').onclick = () => sendCmd('TURN,-' + ang());
+$('stop').onclick = () => { seqId++; sendCmd('STOP', 12); };
+$('bGo').onclick = () => { const x = +$('gx').value, y = +$('gy').value; target = { x, y }; sendCmd('GOTO,' + x + ',' + y); draw(); };
+$('bHome').onclick = () => { target = { x: 0, y: 0 }; sendCmd('HOME'); draw(); };
+$('bZero').onclick = () => { trail = []; sendCmd('ZERO'); };
+$('bSpd').onclick = () => sendCmd('SPEED,' + $('spd').value);
+$('bRun').onclick = async () => {
+  if (!wps.length) { log('Parcours vide : dessine un chemin ou Maj+clic sur la carte pour ajouter des points', 'err'); return; }
+  const list = wps.slice(), mine = ++seqId;
+  target = list[list.length - 1];
+  log('Envoi du parcours (' + list.length + ' points)…', 'ok');
+  let ok = await sendAndWait('GOTO,' + list[0].x + ',' + list[0].y);
+  for (let i = 1; ok && i < list.length; i += 6) {            // morceaux de 6 points : les messages radio doivent rester courts
+    if (mine !== seqId) { log('Envoi du parcours annulé', 'err'); return; }
+    const part = list.slice(i, i + 6);
+    ok = await sendAndWait('WP,' + part.map(p => p.x + ',' + p.y).join(','));
+  }
+  log(ok ? '✓ parcours reçu par le robot : il suit les ' + list.length + ' points' : '⚠ parcours incomplet : le robot n\'a pas tout reçu, appuie sur STOP puis recommence', ok ? 'ok' : 'err');
+};
+$('btnClearWp').onclick = () => { wps = []; target = null; showWps(); draw(); };
+$('btnClearTrail').onclick = () => { trail = []; draw(); };
+$('zoom').onchange = draw;
+$('bRaw').onclick = async () => { const v = $('raw').value.trim(); if (!v) return; if (await sendRaw(v)) log('→ ' + v, 'tx'); $('raw').value = ''; };
+$('raw').addEventListener('keydown', e => { if (e.key === 'Enter') $('bRaw').click(); });
+document.querySelectorAll('[data-raw]').forEach(b => b.onclick = async () => { if (await sendRaw(b.dataset.raw)) log('→ ' + b.dataset.raw, 'tx'); });
+document.addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT' && e.target.type !== 'range') return;
+  if (e.repeat) return;
+  const k = e.key;
+  if (k === ' ') { e.preventDefault(); $('stop').click(); }
+  else if (k === 'ArrowUp') { e.preventDefault(); $('bF').click(); }
+  else if (k === 'ArrowDown') { e.preventDefault(); $('bB').click(); }
+  else if (k === 'ArrowLeft') { e.preventDefault(); $('bL').click(); }
+  else if (k === 'ArrowRight') { e.preventDefault(); $('bR').click(); }
+});
+function pill(dotId, txtId, cls, txt) { $(dotId).className = 'dot ' + cls; $(txtId).textContent = txt; }
+function updateLinks() {
+  const now = Date.now(), lora = $('mode').value === 'lora';
+  if (!port) { pill('dRadio', 'tRadio', 'off', 'radio PC : –'); pill('dRobot', 'tRobot', 'off', 'robot : –'); return; }
+  if (!lora) pill('dRadio', 'tRadio', 'off', 'radio : non utilisée (USB direct)');
+  else if (radio.state === 'bad') pill('dRadio', 'tRadio', '', 'radio PC : module absent');
+  else if (!radio.lastHb || now - radio.lastHb > 12000) pill('dRadio', 'tRadio', 'warn', 'radio PC : carte muette (bon code ? bon port ?)');
+  else if (radio.lastFail && now - radio.lastFail < 12000) pill('dRadio', 'tRadio', 'warn', 'radio PC : émission en échec (batterie LiPo / antenne)');
+  else pill('dRadio', 'tRadio', 'on', 'radio PC : OK (' + radio.tx + ' envoyés, ' + radio.rx + ' reçus)');
+  if (pose.t && now - pose.t < 6000) pill('dRobot', 'tRobot', 'on', 'robot : ENTENDU' + (pose.rssi !== null && lora ? ' (' + pose.rssi + ' dBm)' : ''));
+  else if (pose.t) pill('dRobot', 'tRobot', 'warn', 'robot : silencieux depuis ' + Math.round((now - pose.t) / 1000) + ' s');
+  else pill('dRobot', 'tRobot', '', 'robot : jamais entendu');
+}
+setInterval(updateLinks, 1000);
+$('bPing').onclick = async () => {
+  const out = $('pingRes');
+  if (!writer) { out.textContent = 'connecte-toi d\'abord'; out.style.color = 'var(--bad)'; return; }
+  if ($('mode').value !== 'lora') { out.textContent = 'mode USB direct : pas de radio à tester'; out.style.color = 'var(--dim)'; return; }
+  const t0 = Date.now(); out.textContent = 'test en cours…'; out.style.color = '';
+  const ok = await sendAndWait('PING', 5);
+  const dt = ((Date.now() - t0) / 1000).toFixed(1);
+  out.textContent = ok ? '✓ liaison OK : aller-retour en ' + dt + ' s' + (pose.rssi !== null ? ', signal ' + pose.rssi + ' dBm' : '') : '✗ le robot ne répond pas';
+  out.style.color = ok ? 'var(--ok)' : 'var(--bad)';
+};
+draw();
+log('Prêt. Branche la Seeeduino du PC en USB puis clique « Connecter ».', 'dim');
+</script>
+</body>
+</html>

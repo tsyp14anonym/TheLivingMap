@@ -1,0 +1,23 @@
+POSTE DE COMMANDEMENT - THE LIVING MAP
+======================================
+Fichiers (a garder ensemble dans ce dossier) :
+  poste_commande.py    serveur du PC (= camionnette) : lit la radio, sert la page, envoie les ordres
+  poste_commande.html  page du poste de commandement (ouverte sur le telephone)
+  lancer_poste.bat     lancement avec les vrais robots
+  lancer_demo.bat      lancement en simulation (sans materiel) pour verifier la page
+
+Mise en route
+  1. Brancher la Seeeduino du PC en USB (Moniteur serie de l'IDE Arduino FERME, sinon le port est occupe).
+  2. Double-clic sur lancer_poste.bat  (ou dans un terminal : lancer_poste.bat COM5).
+     Si Windows demande l'autorisation du pare-feu pour Python : cocher Reseaux prives ET publics.
+  3. Le terminal affiche l'adresse pour le telephone, ex. http://192.168.137.1:8090
+     Le telephone doit etre sur le meme Wi-Fi que le PC (ou le PC en point d'acces mobile).
+  4. Sur la page : pastille "radio COMx" verte, puis Writer / Executor verts quand ils emettent.
+
+Deroulement de la demo
+  Writer trouve un humain -> balise + trajectoire arrivent sur la page
+  -> "Envoyer l'Executor" -> le PC envoie GOTO (1er point) puis WP (la suite), chaque ordre repete jusqu'a l'accuse
+  -> l'Executor suit la route du Writer -> "Executor sur place" -> "Marquer traite".
+  STOP rouge = arret immediat. Mode automatique = l'Executor part seul vers la balise la plus urgente.
+
+Si la pastille radio reste rouge : lire le terminal, il liste les ports COM vus ; relancer avec le bon (lancer_poste.bat COM7).

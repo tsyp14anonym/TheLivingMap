@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LiDAR TG30 — scan en direct</title>
+<style>
+  :root { color-scheme: dark; }
+  html, body { margin: 0; height: 100%; background: #0f1115; color: #d8dce3;
+    font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  #wrap { display: flex; height: 100%; }
+  canvas { flex: 1; display: block; min-width: 0; cursor: grab; }
+  aside { width: 250px; padding: 14px 16px; background: #161a21; border-left: 1px solid #262c36;
+    overflow-y: auto; }
+  h1 { font-size: 15px; margin: 0 0 12px; font-weight: 600; }
+  dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 10px; margin: 0; }
+  dt { color: #8a93a3; }
+  dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+  .ok { color: #5fd39a; } .bad { color: #ff7a7a; }
+  .hint { color: #8a93a3; font-size: 12px; margin-top: 14px; }
+  button { margin-top: 10px; width: 100%; padding: 6px; background: #232a35; color: #d8dce3;
+    border: 1px solid #333c4a; border-radius: 4px; cursor: pointer; }
+  .pad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 10px; }
+  .pad button { margin: 0; padding: 14px 0; font-size: 18px; touch-action: none; user-select: none; }
+  .pad button.on { background: #2f6f4f; }
+  input[type=range] { width: 100%; }
+  @media (max-width: 700px) { #wrap { flex-direction: column; } aside { width: auto; border: 0; } }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <canvas id="c"></canvas>
+  <aside>
+    <h1>YDLIDAR TG30</h1>
+    <dl>
+      <dt>État</dt><dd id="st">—</dd>
+      <dt>Fréquence</dt><dd id="hz">—</dd>
+      <dt>Points / scan</dt><dd id="pts">—</dd>
+      <dt>Scans reçus</dt><dd id="scans">—</dd>
+      <dt>Échecs</dt><dd id="fail">—</dd>
+      <dt>Reconnexions</dt><dd id="rec">—</dd>
+      <dt>Mémoire process</dt><dd id="rss">—</dd>
+      <dt>RAM disponible</dt><dd id="mem">—</dd>
+      <dt>Temp. CPU</dt><dd id="temp">—</dd>
+      <dt>Échelle</dt><dd id="scale">—</dd>
+    </dl>
+    <button id="pause">Pause</button>
+    <button id="reset">Recentrer</button>
+    <button id="poweroff" style="background:#3a2a12;border-color:#6b4a1c">⏻ Éteindre le Raspberry Pi</button>
+    <button id="reboot">↻ Redémarrer le Raspberry Pi</button>
+    <p class="hint" id="pmsg"></p>
+    <p class="hint">Molette : zoom · Glisser : déplacer.<br>Avant du robot vers le haut. Anneaux tous les 1 m.</p>
+    <div id="robot" hidden>
+      <h1 style="margin-top:18px">Robot (mur gauche)</h1>
+      <dl>
+        <dt>Gauche (90°)</dt><dd id="dL">—</dd>
+        <dt>Avant-gauche (45°)</dt><dd id="dFL">—</dd>
+        <dt>Avant (0°)</dt><dd id="dF">—</dd>
+        <dt>Droite (-90°)</dt><dd id="dR">—</dd>
+        <dt>Mur gauche</dt><dd id="wall">—</dd>
+        <dt>Arduino</dt><dd id="ard">—</dd>
+        <dt>État robot</dt><dd id="rst">—</dd>
+        <dt>Ultrason avant</dt><dd id="us">—</dd>
+        <dt>PWM g / d</dt><dd id="pwm">—</dd>
+      </dl>
+      <label class="hint" style="display:block;margin-top:10px">Vitesse suivi de mur : <b id="aspdv">—</b>
+        <input type="range" id="aspd" min="80" max="230" step="10" value="150"></label>
+      <button id="go">▶ Démarrer le robot</button>
+      <button id="stop" style="background:#5a1f24;border-color:#8a2c33">■ ARRÊT</button>
+      <p class="hint" id="rmsg"></p>
+      <h1 style="margin-top:18px">Commande manuelle</h1>
+      <div class="pad">
+        <span></span><button data-dir="up" title="Avant">▲</button><span></span>
+        <button data-dir="left" title="Gauche">◀</button><button data-dir="stop" title="Stop">■</button><button data-dir="right" title="Droite">▶</button>
+        <span></span><button data-dir="down" title="Arrière">▼</button><span></span>
+      </div>
+      <label class="hint" style="display:block">Vitesse : <b id="spdv">160</b>
+        <input type="range" id="spd" min="100" max="230" step="10" value="160"></label>
+      <p class="hint">Maintenir appuyé pour rouler, relâcher = arrêt. Flèches du clavier aussi.</p>
+    </div>
+    <div id="vision">
+      <h1 style="margin-top:18px">Vision (caméra Pi)</h1>
+      <img id="cam" alt="caméra" style="width:100%;border-radius:4px;background:#000;min-height:60px">
+      <dl style="margin-top:8px">
+        <dt>Service vision</dt><dd id="vst">—</dd>
+        <dt>Vitesse</dt><dd id="vfps">—</dd>
+        <dt>Vu maintenant</dt><dd id="vdet">—</dd>
+      </dl>
+      <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px">
+        <button data-sim="HUMAN" title="Envoie une détection HUMAIN à la Mega">Humain</button>
+        <button data-sim="ANIMAL">Animal</button>
+        <button data-sim="FIRE">Feu</button>
+      </div>
+      <p class="hint" id="vmsg">Boutons = détection simulée envoyée au robot puis par LoRa.</p>
+      <div id="vlog" class="hint" style="margin-top:6px"></div>
+    </div>
+  </aside>
+</div>
+<script>
+const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+let rot = { f: 0, sgn: 1 };  // avant du robot (LIDAR_FRONT_DEG / LIDAR_LEFT_SIGN)
+let pts = [], maxR = 6, view = { s: null, x: 0, y: 0 }, paused = false, lastSeq = -1;
+const $ = id => document.getElementById(id);
+
+function resize() {
+  const d = window.devicePixelRatio || 1;
+  cv.width = cv.clientWidth * d; cv.height = cv.clientHeight * d;
+  ctx.setTransform(d, 0, 0, d, 0, 0); draw();
+}
+function scale() {
+  if (view.s === null) return Math.min(cv.clientWidth, cv.clientHeight) / 2 / maxR;
+  return view.s;
+}
+function draw() {
+  const w = cv.clientWidth, h = cv.clientHeight, s = scale();
+  const cx = w / 2 + view.x, cy = h / 2 + view.y;
+  ctx.fillStyle = '#0f1115'; ctx.fillRect(0, 0, w, h);
+  const rings = Math.ceil(Math.hypot(w, h) / s);
+  ctx.lineWidth = 1;
+  for (let r = 1; r <= Math.min(rings, 40); r++) {
+    ctx.strokeStyle = r % 5 === 0 ? '#2f3846' : '#1e242e';
+    ctx.beginPath(); ctx.arc(cx, cy, r * s, 0, 2 * Math.PI); ctx.stroke();
+    if (r * s > 30 && (s > 25 || r % 5 === 0)) {
+      ctx.fillStyle = '#56606f'; ctx.font = '11px system-ui'; ctx.fillText(r + ' m', cx + 3, cy - r * s - 3);
+    }
+  }
+  ctx.strokeStyle = '#262e3a';
+  ctx.beginPath(); ctx.moveTo(0, cy); ctx.lineTo(w, cy); ctx.moveTo(cx, 0); ctx.lineTo(cx, h); ctx.stroke();
+  ctx.fillStyle = '#4fa3ff';
+  for (let i = 0; i < pts.length; i += 2) {
+    const a = rot.sgn * (pts[i] / 1000 - rot.f), r = pts[i + 1] / 1000;
+    // angle 0 = avant du capteur, affiché vers le haut
+    const x = cx - Math.sin(a) * r * s, y = cy - Math.cos(a) * r * s;
+    ctx.fillRect(x - 1, y - 1, 2, 2);
+  }
+  ctx.fillStyle = '#ff9f43';
+  ctx.beginPath(); ctx.moveTo(cx, cy - 8); ctx.lineTo(cx - 5, cy + 5); ctx.lineTo(cx + 5, cy + 5); ctx.fill();
+  $('scale').textContent = s.toFixed(0) + ' px/m';
+}
+async function pollScan() {
+  if (!paused) {
+    try {
+      const r = await fetch('/api/scan', { cache: 'no-store' });
+      const j = await r.json();
+      if (j.seq !== lastSeq) {
+        lastSeq = j.seq; pts = j.pts || [];
+        if (view.s === null && pts.length) {
+          const rs = []; for (let i = 1; i < pts.length; i += 2) rs.push(pts[i]);
+          rs.sort((a, b) => a - b);
+          maxR = Math.max(1, Math.min(30, rs[Math.floor(rs.length * 0.95)] / 1000 * 1.1));
+        }
+        draw();
+      }
+    } catch (e) { /* serveur indisponible : on réessaie */ }
+  }
+  setTimeout(pollScan, 120);
+}
+async function pollStats() {
+  try {
+    const s = await (await fetch('/api/stats', { cache: 'no-store' })).json();
+    const live = s.connected && s.last_scan_age_s !== null && s.last_scan_age_s < 2;
+    $('st').textContent = live ? 'En direct' : 'Pas de données';
+    $('st').className = live ? 'ok' : 'bad';
+    $('hz').textContent = (s.measured_hz || s.sdk_hz) + ' Hz (demandé ' + s.requested_hz + ')';
+    $('pts').textContent = s.last_points;
+    $('scans').textContent = s.scans;
+    $('fail').textContent = s.failures;
+    $('rec').textContent = s.reconnects;
+    $('rss').textContent = s.rss_mb + ' Mo';
+    $('mem').textContent = (s.mem_available_mb ?? '—') + ' Mo';
+    $('temp').textContent = s.cpu_temp_c === null ? '—' : s.cpu_temp_c + ' °C';
+    if (s.front_deg !== undefined) rot = { f: s.front_deg * Math.PI / 180, sgn: s.left_sign || 1 };
+    $('robot').hidden = !s.robot_link;
+    if (s.robot_link) {
+      const sec = s.sectors_mm || {}, mm = v => v === undefined ? '—' : v >= 9999 ? 'libre' : (v / 1000).toFixed(2) + ' m';
+      $('dL').textContent = mm(sec.left); $('dFL').textContent = mm(sec.front_left);
+      $('dF').textContent = mm(sec.front); $('dR').textContent = mm(sec.right);
+      $('wall').textContent = sec.wall_mm === undefined ? '—' : sec.wall_mm >= 9999 ? 'aucun' : mm(sec.wall_mm) + ', ' + (sec.wall_ddeg / 10).toFixed(1) + '°';
+      $('ard').textContent = s.arduino_connected ? 'connecté' : 'absent';
+      $('ard').className = s.arduino_connected ? 'ok' : 'bad';
+      $('rst').textContent = s.robot_state || '—';
+      $('us').textContent = s.ultrasonic_cm === undefined ? '—' : s.ultrasonic_cm + ' cm';
+      $('pwm').textContent = s.pwm_left === undefined ? '—' : s.pwm_left + ' / ' + s.pwm_right;
+      if (!aspdDragging) {
+        const sp = s.robot_speed !== undefined ? +s.robot_speed : s.speed_wanted;
+        if (sp !== null && sp !== undefined) { $('aspd').value = sp; $('aspdv').textContent = sp; }
+      }
+    }
+  } catch (e) { $('st').textContent = 'Serveur injoignable'; $('st').className = 'bad'; }
+  setTimeout(pollStats, 1000);
+}
+cv.addEventListener('wheel', e => {
+  e.preventDefault(); const s = scale(), f = e.deltaY < 0 ? 1.2 : 1 / 1.2;
+  const mx = e.offsetX - cv.clientWidth / 2 - view.x, my = e.offsetY - cv.clientHeight / 2 - view.y;
+  view.x -= mx * (f - 1); view.y -= my * (f - 1); view.s = Math.max(2, Math.min(2000, s * f)); draw();
+}, { passive: false });
+let drag = null;
+cv.addEventListener('pointerdown', e => { drag = [e.clientX, e.clientY]; cv.setPointerCapture(e.pointerId); });
+cv.addEventListener('pointermove', e => { if (!drag) return;
+  view.x += e.clientX - drag[0]; view.y += e.clientY - drag[1]; drag = [e.clientX, e.clientY]; draw(); });
+cv.addEventListener('pointerup', () => drag = null);
+$('pause').onclick = () => { paused = !paused; $('pause').textContent = paused ? 'Reprendre' : 'Pause'; };
+$('reset').onclick = () => { view = { s: null, x: 0, y: 0 }; draw(); };
+async function robotCmd(cmd) {
+  try {
+    const r = await fetch('/api/robot?cmd=' + cmd, { method: 'POST' });
+    $('rmsg').textContent = r.ok ? (cmd === 'go' ? 'Départ envoyé' : 'Arrêt envoyé') : 'Arduino non connecté';
+  } catch (e) { $('rmsg').textContent = 'Serveur injoignable'; }
+}
+$('go').onclick = () => robotCmd('go');
+// ---- conduite manuelle : l'ordre est repete toutes les 150 ms tant qu'on appuie ;
+//      la Mega s'arrete seule si plus rien n'arrive pendant 400 ms ----
+let manTimer = null, manCmd = null, manBtn = null;
+function sendMove(l, r) {
+  fetch('/api/robot?cmd=move&l=' + l + '&r=' + r, { method: 'POST' })
+    .then(r => { if (!r.ok) $('rmsg').textContent = 'Arduino non connecté'; }).catch(() => {});
+}
+function startMove(dir) {
+  if (dir === 'stop') { stopMove(); robotCmd('stop'); return; }
+  const v = +$('spd').value;
+  manCmd = { up: [v, v], down: [-v, -v], left: [-v, v], right: [v, -v] }[dir];
+  if (!manCmd) return;
+  sendMove(manCmd[0], manCmd[1]);
+  clearInterval(manTimer);
+  manTimer = setInterval(() => sendMove(manCmd[0], manCmd[1]), 150);
+  $('rmsg').textContent = 'Conduite manuelle';
+}
+function stopMove() {
+  if (manBtn) { manBtn.classList.remove('on'); manBtn = null; }
+  if (!manTimer) return;
+  clearInterval(manTimer); manTimer = null; sendMove(0, 0);
+}
+document.querySelectorAll('.pad button').forEach(b => {
+  b.addEventListener('pointerdown', e => { e.preventDefault(); b.setPointerCapture(e.pointerId);
+    manBtn = b; b.classList.add('on'); startMove(b.dataset.dir); });
+  ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(ev => b.addEventListener(ev, stopMove));
+});
+$('spd').oninput = () => { $('spdv').textContent = $('spd').value; };
+// vitesse du suivi de mur : envoyee au relachement du curseur, gardee par le Pi
+let aspdDragging = false;
+$('aspd').addEventListener('input', () => { aspdDragging = true; $('aspdv').textContent = $('aspd').value; });
+$('aspd').addEventListener('change', async () => {
+  try {
+    const r = await fetch('/api/robot?cmd=speed&v=' + $('aspd').value, { method: 'POST' });
+    const j = await r.json();
+    $('rmsg').textContent = j.ok ? 'Vitesse ' + $('aspd').value + ' envoyée' : 'Vitesse gardée, envoyée dès que la Mega répond';
+  } catch (e) { $('rmsg').textContent = 'Serveur injoignable'; }
+  setTimeout(() => { aspdDragging = false; }, 1500);
+});
+const KEYS = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' };
+window.addEventListener('keydown', e => { const d = KEYS[e.key]; if (!d) return;
+  e.preventDefault(); if (!e.repeat) startMove(d); });
+window.addEventListener('keyup', e => { if (KEYS[e.key]) stopMove(); });
+window.addEventListener('blur', stopMove);
+document.addEventListener('visibilitychange', () => { if (document.hidden) stopMove(); });
+$('stop').onclick = () => robotCmd('stop');
+async function power(cmd) {
+  const txt = cmd === 'shutdown'
+    ? 'Éteindre le Raspberry Pi ?\nLe robot s\'arrête et la page ne répondra plus.'
+    : 'Redémarrer le Raspberry Pi ?\nLa page revient dans environ 1 minute.';
+  if (!window.confirm(txt)) return;
+  stopMove && stopMove();
+  try {
+    const r = await fetch('/api/system?cmd=' + cmd + '&confirm=1', { method: 'POST' });
+    if (!r.ok) throw new Error();
+    $('pmsg').textContent = cmd === 'shutdown'
+      ? 'Arrêt en cours… Attendez que la LED verte du Pi reste éteinte (environ 20 s) avant de débrancher.'
+      : 'Redémarrage en cours… Rechargez la page dans environ 1 minute.';
+    $('pmsg').className = 'hint ok';
+  } catch (e) { $('pmsg').textContent = 'Échec de la commande'; $('pmsg').className = 'hint bad'; }
+}
+$('poweroff').onclick = () => power('shutdown');
+$('reboot').onclick = () => power('reboot');
+window.addEventListener('resize', resize);
+
+// ---- vision : flux caméra (service sur le port 8081) + événements envoyés à la Mega ----
+const VH = location.hostname, VPORT = 8081;
+async function pollVision() {
+  try {
+    const j = await (await fetch('http://' + VH + ':' + VPORT + '/status', { cache: 'no-store' })).json();
+    $('vst').textContent = 'actif'; $('vst').className = 'ok';
+    $('vfps').textContent = (j.fps || 0).toFixed(1) + ' img/s';
+    $('vdet').textContent = (j.dets && j.dets.length) ? j.dets.join(', ') : 'rien';
+    if (!$('cam').src) $('cam').src = 'http://' + VH + ':' + VPORT + '/stream.mjpg';
+  } catch (e) { $('vst').textContent = 'arrêté'; $('vst').className = 'bad'; $('vdet').textContent = '—'; $('cam').removeAttribute('src'); }
+  try {
+    const ev = await (await fetch('/api/events', { cache: 'no-store' })).json();
+    $('vlog').innerHTML = ev.slice(0, 6).map(e => new Date(e.t * 1000).toLocaleTimeString() + ' · <b>' + e.type + '</b> ' + e.conf + '% ' + (e.sent ? '→ Mega ✓' : '(Mega absente)')).join('<br>');
+  } catch (e) {}
+  setTimeout(pollVision, 1500);
+}
+document.querySelectorAll('[data-sim]').forEach(b => b.onclick = async () => {
+  try { await fetch('/api/event?type=' + b.dataset.sim + '&conf=99&src=SIM', { method: 'POST' }); $('vmsg').textContent = b.dataset.sim + ' simulé envoyé.'; }
+  catch (e) { $('vmsg').textContent = 'Échec : ' + e.message; }
+});
+pollVision();
+resize(); pollScan(); pollStats();
+</script>
+</body>
+</html>
