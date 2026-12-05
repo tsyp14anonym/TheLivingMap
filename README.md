@@ -4,6 +4,9 @@ A **Writer** robot drives to the entrance of a GPS-denied burning building **by 
 
 ![architecture](src/living_map_core/docs/diagrams/architecture.png)
 
+## Physical prototype
+Everything about the real robots is in [prototype/](prototype/README.md), one folder per board: Arduino Mega, Seeeduino LoRaWAN, Raspberry Pi 5 (program not yet added) and the PC command post. User manual: [Assembly-and-User-Guide.pdf](docs/Assembly-and-User-Guide.pdf). The sections below describe the simulation.
+
 ## Run it (Ubuntu 24.04, ROS 2 Jazzy, Gazebo Harmonic)
 The default map is the **one-floor building** (`maps/complex_1floor.json`, 48 x 24 m: 2 fires, a gas leak, a steam source, 2 people, an animal, rubble). Put the folder at `~/living_map_ws`.
 ```bash

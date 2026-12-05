@@ -47,3 +47,13 @@ An old run still holds the downlink port. Run `scripts/run_clean.sh` (it frees 8
 
 ## An Executor walks into walls / wanders / never arrives (new navigation)
 `nav:=direct` assumes unknown space is free until the LiDAR says otherwise, so a robot may bump into a wall it could not see and replan. If you suspect the new method, run the old one for comparison: `... run_clean.sh speed:=6 nav:=trail` and note which robot and which beacon is affected (`grep -E "target|unreachable|REACHED" ~/launch.log`).
+
+## Physical prototype
+| Symptom | Check |
+|---|---|
+| Radio indicator stays red | close the Arduino Serial Monitor; read the COM ports listed in the terminal; run `lancer_poste.bat COM7` with the right port |
+| Phone cannot open the page | phone and PC on the same Wi-Fi; allow Python through the Windows firewall |
+| `LORA ABSENT` on a Seeeduino | connect a 3.7 V LiPo battery and check the antenna (screw it on before transmitting) |
+| Writer stays in `NO_LIDAR` | no data from the Raspberry Pi for more than 400 ms: check the Pi program and USB cable |
+| Executor shows `BLOQUE` | obstacle in front, or a waypoint not reached within 45 s |
+| Executor stalls at low speed (`executor_mission_lent`) | raise the speed with `V,90` or `V,100` |
